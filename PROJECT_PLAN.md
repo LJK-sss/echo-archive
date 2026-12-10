@@ -42,10 +42,10 @@
 
 | 模块 | 核心功能 | 必须实现的交互细节与边界异常兜底 |
 | :--- | :--- | :--- |
-| **1. 曲库总览与多维检索**<br>(`library`) | 语种/心情胶囊多选筛选、关键词检索、**严格匹配 vs 模糊包含**切换、单曲播放/入队、整组“全部加入队列”、**本地单曲/文件夹导入与同名 `.lrc` 自动匹配**、自动响应侧边栏快捷歌单分组 | - **严格匹配 vs 模糊包含**：模糊模式匹配歌名/歌手/专辑/标签子串（大小写不敏感）；严格模式要求完整词元或精确字段相等。<br>- **空状态兜底**：筛选结果为 0 时展示友好空状态卡片与“一键重置全部筛选条件”按钮。<br>- **队列防重与通知收口**：入队自动去重，所有操作提示统一调用 Store 的 `showToast(type, message)`，禁止模块自建弹窗提示。<br>- **本地导入时长独立获取与 `blob:` 防护**：在 `Song` 类型中约定 `isLocalBlob?: boolean`；成员 B 导入 `.mp3/.wav/.flac` 等本地音频时通过 `URL.createObjectURL` 生成播放地址，并创建临时 `Audio` 对象监听 `loadedmetadata` 获取 `durationSec`（解析失败兜底为 `0`，列表展示 `--:--`），不依赖全局播放器计算；自动扫描同路径下同名 `.lrc` 歌词（未匹配到则填充默认占位提示），调用 `addImportedSongs(songs)` 入库；`persist` 持久化及刷新页面恢复曲库时自动过滤 `isLocalBlob: true` 曲目，防止产生无效坏轨。<br>- **换肤语义类约束**：全模块统一使用 `.glass-panel`、`.accent-btn`、`.accent-text` 等全局语义类，禁止写死固定主题色。 |
+| **1. 曲库总览与多维检索**<br>(`library`) | 消费并响应 Store 筛选与侧边栏快捷歌单状态、关键词检索（**严格匹配 vs 模糊包含**）、单曲/整组入队、**本地音频导入与同名 `.lrc` 匹配**（展示形态与头图布局由成员 B 自由设计） | - **硬约束（状态联动与导入防护）**：必须消费并响应 `useMusicStore` 中的筛选与快捷歌单状态；支持严格/模糊检索、无结果空状态重置与队列防重；支持本地音频导入并标记 `isLocalBlob: true`（`persist` 刷新恢复时自动过滤，防坏轨）及获取 `durationSec`（未知或解析失败兜底为 `0` 展示 `--:--`）；全模块使用 `.glass-panel` / `.accent-*` 语义类，提示统一调用 `showToast(type, message)`，主内容底部预留安全间距不被播放器遮挡。<br>- **自由发挥区**：曲库展示形态（紧致列表 / 卡片 / 按专辑或歌手聚合视图）、头图区版式以及本地音频时长解析方式，均由成员 B 自主设计发挥。 |
 | **2. 场景化 AI 语义点歌台**<br>(`ai-dj`) | **真实大模型 API 语义分析与匹配度排序**：预设场景胶囊 + 多维模糊描述输入（如“雨天、悲情、男女对唱、木吉他”），输出 **0%–100% 匹配度**列表与一句话匹配理由，一键推入播放器 | - **上下文构建与兼容 OpenAI 接口**：前端将曲库每首曲目的「歌名、歌手、标签及完整歌词文本」拼接为上下文发送至兼容 OpenAI 格式的免费/低成本大模型 API（支持配置 `VITE_AI_API_URL`、`VITE_AI_API_KEY`、`VITE_AI_MODEL`），结合歌词意境与歌曲背景常识进行语义推理，按匹配度百分比（0%–100%）降序返回推荐列表及一句话理由。<br>- **双模式自动降级兜底**：未配置 Key、请求超时或接口异常时，自动静默降级至本地同义词与标签权重匹配引擎，**绝不卡死或报错白屏**。<br>- **空输入与零命中兜底**：输入为空时拦截并调用 `showToast('warning', ...)` 提示；自然语言无法命中具体特征时，按默认高评分治愈向曲目兜底推荐并明确标注“默认兜底推荐”。 |
-| **3. 歌词工作台弹窗**<br>(`lyrics`) | **纯前端人工校对 + 单轨联动播控**：复用 `src/utils/lrc.ts`，提供**顶部迷你播控与毫秒级时钟**、**逐行 `-0.1s` / `+0.1s` 微调**、错别字与时间戳编辑、整体 `±0.5s` 偏移与**导出 `.lrc`**（不涉及模型推理或后端通信） | - **算法共享 + 视图隔离 + 纯前端职责**：LRC 解析与当前行索引计算（`parseLrc`、`findActiveLrcIndex`、`shiftLrcOffset`、`validateLrcRaw`）由成员 A 统一封装在 `src/utils/lrc.ts`；成员 B 的 `lyrics/LyricsModal.tsx` **保持纯前端职责，只聚焦于人工精调时间轴与歌词文本纠错**，不涉及任何自动对齐模型推理或后端通信，且与成员 A 的全屏观赏歌词视图（`NowPlayingOverlay.tsx`）代码零重叠。<br>- **单一全局 `<audio>` 与防双音轨冲突协议**：全站严格保持单一全局 `<audio>` 实例（由成员 A 维护），**成员 B 严禁在弹窗内新建独立 `<audio>` 元素**。弹窗打开时在 `useEffect` 初始化中自动检测：若当前全局正在播放其他曲目，自动调用 `pause()` 暂停当前播放并调用 `loadTrackPaused(song)` 加载目标校准曲目；弹窗内点击播放/暂停或点击歌词行试听时，直接调用全局 `play()` / `pause()` / `seek(timeInSeconds)` 并读取毫秒级只读状态 `currentTime`、`isPlaying`、`currentSong` 进行单轨联动控制。<br>- **人工对轴精调交互**：弹窗顶部展示独立迷你播放/暂停按钮与实时毫秒级当前播放时间；下方列表支持逐行 `-0.1s` / `+0.1s` 快捷微调、直接修改时间戳与错别字（含整体 `±0.5s` 偏移与 `< 0` 负值钳制至 `00:00.00`）；点击保存同步全局曲库状态并支持一键导出 `.lrc` 文件。<br>- **格式校验与视觉约束**：保存时校验至少包含一条合法 `[mm:ss.xx]` 时间戳，成功反馈统一调用 `showToast('success', ...)`；弹窗容器严格复用 `.glass-modal` 与 `.accent-*` 语义类。 |
-| **4. 全局播放器、侧边栏外观与统计看板**<br>(`player`、`Sidebar` & `stats`) | 固定悬浮底栏、播放/暂停/切歌、**`playMode`（列表循环/单曲循环/随机播放）**、进度条、音量、队列抽屉、CSS 律动均衡器、**点击封面展开全屏沉浸式播放浮层**、**深浅切换与随歌流转/多色氛围换肤**、Top 5 播放排行与分布统计 | - **防重叠内边距**：主内容区统一预留 `pb-32`（128px），任何屏幕下底栏均不遮挡曲目行。<br>- **单一全局 `<audio>` 维护与播控暴露**：全站唯一 `<audio>` 实例由成员 A 在 `GlobalPlayer.tsx` 中维护，并通过 `useMusicStore` 向跨模块暴露 `play()`、`pause()`、`seek(timeInSeconds)`、`loadTrackPaused(song)` 及只读 `currentTime`、`isPlaying`、`currentSong`。<br>- **换肤与侧边栏歌单联动**：由成员 A 在 `Sidebar.tsx` + `useMusicStore.ts` 中通过 CSS 变量（`--accent`、`--aura-1/2/3`）驱动“深色/浅色”及“随歌流转/多色氛围主题”全站换肤；左侧“创建的歌单（快捷筛选分组）”点击后自动将 `activeTab` 切至 `'library'` 并更新 Store 中的 `filters`，成员 B 的 `LibraryView` 自动响应渲染。<br>- **播放模式 (`playMode`) 切换**：支持 `sequence`（列表循环）/ `single`（单曲循环）/ `shuffle`（随机播放，队列 >1 首时防连续命中同一首），并由 Vitest 单元测试覆盖。<br>- **全屏沉浸式播放浮层（视图隔离）**：成员 A 在 `player/NowPlayingOverlay.tsx` 中复用 `src/utils/lrc.ts` 的 `parseLrc` 与 `findActiveLrcIndex` 渲染“大字居中沉浸式观赏歌词”；点击底栏左侧封面缩略图时在当前页面上方平滑展开（不切换路由，保活 `<audio>` 实例不中断），双栏展示（左栏大封面/进度/音量 + 右栏大字居中高亮滚动歌词点击 seek），顶部提供向下收起按钮与 `Esc` 快捷键退出。<br>- **进度条拖动锁 (`isDragging`)**：用户拖拽进度条期间锁定局部预览时间，忽略 `<audio>` 的 `timeupdate` 事件回弹，松手后再执行 seek。<br>- **坏轨自动跳过 + 死循环保护**：曲库内置 1 首专用坏轨测试样本（`/audio/broken-demo-track.wav`），触发 `onError` 时调用 `showToast('warning', ...)` 告警并自动跳至下一首；记录本轮连续失败集合，若队列全部不可播则停止自动跳转并暂停，防止死循环。 |
+| **3. 歌词工作台弹窗**<br>(`lyrics`) | **纯前端人工校对 + 单轨联动播控**：复用 `src/utils/lrc.ts`，联动全局唯一 `<audio>` 进行试听与时间轴/文本校对，保存同步全局状态并支持导出 `.lrc`（内部排版与调时交互由成员 B 自由设计） | - **硬约束（纯前端职责与算法共享）**：LRC 解析与当前行索引计算（`parseLrc`、`findActiveLrcIndex`、`shiftLrcOffset`、`validateLrcRaw`）由成员 A 封装在 `src/utils/lrc.ts`；成员 B 的 `lyrics/LyricsModal.tsx` **保持纯前端职责，只聚焦于人工时间轴微调与歌词文本纠错**，不涉及模型推理或后端通信，且与成员 A 全屏观赏歌词视图（`NowPlayingOverlay.tsx`）代码零重叠。<br>- **硬约束（单一全局 `<audio>` 防冲突协议）**：全站严格保持单一全局 `<audio>` 实例，**严禁在弹窗内新建 `<audio>` 元素**。弹窗打开时在 `useEffect` 中自动检测：若全局正在播放其他曲目，自动调用 `pause()` 并调用 `loadTrackPaused(song)` 切至目标曲目；弹窗内播控与试听统一调用全局 `play()` / `pause()` / `seek(timeInSeconds)` 并读取 `currentTime`、`isPlaying`、`currentSong`。<br>- **硬约束（保存校验与样式红线）**：保存时校验格式（时间负值自动钳制至 `00:00.00`）并调用 `updateSongLyrics(songId, newRawLrc)` 同步全局状态，支持导出 `.lrc` 文件；外框沿用 `.glass-modal` 与 `.accent-*` 语义类，反馈提示调用 `showToast(...)`。<br>- **自由发挥区**：弹窗内部排版、时间微调步长/快捷打点交互（如自定义快捷按钮、键盘微调、单句循环等）及标准 `.lrc` 导出格式细节，均由成员 B 自由设计实现。 |
+| **4. 全局播放器、侧边栏外观与统计看板**<br>(`player`、`Sidebar` & `stats`) | 固定悬浮底栏、播放/暂停/切歌、**`playMode`（列表循环/单曲循环/随机播放）**、进度条、音量、队列抽屉、CSS 律动均衡器、**点击封面展开全屏沉浸式播放浮层**、**深浅切换与随歌流转/多色氛围换肤**、**曲库数据统计看板（成员 B 自由设计）** | - **防重叠内边距**：主内容区统一预留 `pb-32`（128px），任何屏幕下底栏均不遮挡正文内容。<br>- **单一全局 `<audio>` 维护与播控暴露**：全站唯一 `<audio>` 实例由成员 A 在 `GlobalPlayer.tsx` 中维护，并通过 `useMusicStore` 向跨模块暴露 `play()`、`pause()`、`seek(timeInSeconds)`、`loadTrackPaused(song)` 及只读 `currentTime`、`isPlaying`、`currentSong`。<br>- **换肤与侧边栏歌单联动**：由成员 A 在 `Sidebar.tsx` + `useMusicStore.ts` 中通过 CSS 变量（`--accent`、`--aura-1/2/3`）驱动“深色/浅色”及“随歌流转/多色氛围主题”全站换肤；左侧“创建的歌单（快捷筛选分组）”点击后自动将 `activeTab` 切至 `'library'` 并更新 Store 中的 `filters`，成员 B 的 `LibraryView` 自动响应渲染。<br>- **播放模式 (`playMode`) 切换**：支持 `sequence`（列表循环）/ `single`（单曲循环）/ `shuffle`（随机播放，队列 >1 首时防连续命中同一首），并由 Vitest 单元测试覆盖。<br>- **全屏沉浸式播放浮层（视图隔离）**：成员 A 在 `player/NowPlayingOverlay.tsx` 中复用 `src/utils/lrc.ts` 的 `parseLrc` 与 `findActiveLrcIndex` 渲染“大字居中沉浸式观赏歌词”；点击底栏左侧封面缩略图时在当前页面上方平滑展开（不切换路由，保活 `<audio>` 实例不中断），双栏展示（左栏大封面/进度/音量 + 右栏大字居中高亮滚动歌词点击 seek），顶部提供向下收起按钮与 `Esc` 快捷键退出。<br>- **进度条拖动锁 (`isDragging`)**：用户拖拽进度条期间锁定局部预览时间，忽略 `<audio>` 的 `timeupdate` 事件回弹，松手后再执行 seek。<br>- **坏轨自动跳过 + 死循环保护**：曲库内置 1 首专用坏轨测试样本（`/audio/broken-demo-track.wav`），触发 `onError` 时调用 `showToast('warning', ...)` 告警并自动跳至下一首；记录本轮连续失败集合，若队列全部不可播则停止自动跳转并暂停，防止死循环。<br>- **统计看板（`stats` · 成员 B）**：只读消费 Store 中的 `songs` 数据（如 `playCount`、语种、情绪标签、`lyricsStatus` 等），外框复用 `.glass-panel` 语义类；统计维度、可视化图表样式与趣味指标展示由成员 B 自主创意设计。 |
 | **5. 自动对轴实验室 [选做提高项 Stretch Goal]**<br>(`align-lab` · 成员 A) | **成员 A 负责的选做提高项（Stretch Goal）**：作为左侧边栏独立导航入口，承担本地音频与歌词自动对齐模型联调及成果对比展示 | - **模块独立与优先级定位**：从成员 B 的歌词工作台弹窗中彻底剥离，作为左侧边栏独立页面入口（`src/modules/align-lab/`）由成员 A 按主线进度选做推进，不影响基础核心流程交付。<br>- **功能范围**：负责本地音频与歌词自动对齐模型联调、原始偏移 LRC 与模型校准歌词（`alignedLrcRaw`）同步差异展示及一键写回曲库。 |
 
 ---
@@ -108,7 +108,7 @@ sequenceDiagram
     Store->>Player: 更新 queue & currentSongId，触发音频加载
     alt 真实 MP3 音轨正常加载
         Player->>Store: 触发播放并调用 incrementPlayCount(songId)
-        Store->>Stats: playCount 持久化写入 LocalStorage，Top 5 实时刷新
+        Store->>Stats: playCount 持久化写入 LocalStorage，统计看板实时刷新
     else 演示坏轨样本加载失败
         Player->>Store: 触发 handleAudioError(songId)
         Store-->>User: 弹出 Toast 告警：“音频加载失败，已自动跳过”
@@ -132,17 +132,17 @@ sequenceDiagram
     alt currentSong.id !== 目标曲目.id
         Store->>Player: 调用 pause() 暂停原曲目，并调用 loadTrackPaused(targetSong) 就绪单轨
     end
-    Player->>Store: 持续同步毫秒级 currentTime、isPlaying、currentSong（工作台顶部迷你播控只读消费）
-    Modal->>LRC: 调用 findActiveLrcIndex(lines, currentTime)
-    LRC-->>Modal: 高亮当前行并自动滚动居中
-    User->>Modal: 点击顶部迷你播放/暂停或点击任意一行歌词试听
+    Player->>Store: 持续同步 currentTime、isPlaying、currentSong（工作台只读消费）
+    Modal->>LRC: 调用 findActiveLrcIndex(lines, currentTime) 同步高亮当前句
+    LRC-->>Modal: 高亮并随进度滚动
+    User->>Modal: 使用自定义播控（播放/暂停/拖动进度/点击歌词行试听）
     Modal->>Store: 调用全局 play() / pause() / seek(timeInSeconds) 控制唯一<audio>
-    User->>Modal: 逐行点击 -0.1s/+0.1s 微调、整体 ±0.5s 偏移或修正错别字
-    Modal->>LRC: shiftLrcOffset(raw, delta)（负值钳制至 00:00.00）+ validateLrcRaw
-    User->>Modal: 点击“保存复核结果”或“导出 .lrc”
+    User->>Modal: 使用自主设计的调时与文本纠错交互修改时间轴或错别字
+    Modal->>LRC: 负值钳制至 00:00.00 + validateLrcRaw 格式校验
+    User->>Modal: 点击保存或导出 .lrc 文件
     Modal->>Store: updateSongLyrics(songId, newRawLrc) 并触发 showToast
     Store->>Library: 持久化至 LocalStorage，lyricsStatus 更新为 reviewed
-    Library-->>User: 曲库状态变为“已复核”，统计看板复核率实时上升
+    Library-->>User: 曲库状态变为“已复核”，统计看板实时更新
 ```
 
 ---
@@ -172,9 +172,9 @@ echo-archive/
 │   │   ├── player/                      # [成员A专属] GlobalPlayer.tsx(维护唯一<audio>+playMode切换), NowPlayingOverlay.tsx(全屏沉浸浮层)
 │   │   ├── ai-dj/                       # [成员A专属] AI 语义点歌台(大模型上下文分析+0%–100%匹配排序+一句话理由)
 │   │   ├── align-lab/                   # [成员A选做提高项 Stretch Goal] 侧边栏独立入口：本地音频与歌词自动对齐模型联调
-│   │   ├── library/                     # [成员B专属] 曲库列表/专辑/歌手视图、本地导入(Audio取时长+同名LRC匹配)、响应快捷歌单filters
-│   │   ├── lyrics/                      # [成员B专属] LyricsModal.tsx(纯前端人工时间轴微调/纠错+导出.lrc，严禁新建<audio>)
-│   │   └── stats/                       # [成员B专属] KPI 概览、Top 5 播放排行、分布统计图
+│   │   ├── library/                     # [成员B专属] 曲库总览与多维检索(列表/卡片/聚合形态自定)、本地导入与同名LRC匹配
+│   │   ├── lyrics/                      # [成员B专属] LyricsModal.tsx(纯前端歌词校对与导出.lrc，单轨联动严禁新建<audio>)
+│   │   └── stats/                       # [成员B专属] 曲库数据统计看板(只读消费songs，图表与指标形式自由设计)
 │   └── tests/unit/                      # [成员A专属] Vitest 单元测试 (lrc.test.ts, store.test.ts 含 playMode 用例)
 ├── tests/e2e/                           # [成员B专属] Playwright 端到端自动化脚本
 ├── PROJECT_PLAN.md                      # 本规划与分工书
@@ -186,7 +186,7 @@ echo-archive/
 - **`Song` 与播放模式类型约定：**
   - `Song.isLocalBlob?: boolean`（本地 `URL.createObjectURL` 导入时置为 `true`；`useMusicStore` 的 `persist` 序列化及重启恢复时自动过滤，防止刷新后产生无效 `blob:` 坏轨）。
   - `Song.alignedLrcRaw?: string`（可选字段：仅预留给成员 A 的选做提高项 `align-lab` 存放自动对齐模型校准歌词，与成员 B 的 `LyricsModal` 无关）。
-  - `Song.durationSec: number`（本地导入时由成员 B 创建临时 `Audio` 对象读取 `loadedmetadata` 写入，失败兜底为 `0` 并展示 `--:--`）。
+  - `Song.durationSec: number`（本地导入时由成员 B 自行选择时长解析方式写入 `durationSec`，未知或失败兜底为 `0` 并展示 `--:--`）。
   - `PlayMode = 'sequence' | 'single' | 'shuffle'`（列表循环 / 单曲循环 / 随机播放）。
 - **跨模块单轨播控协议（严禁双 `<audio>` 冲突）：**
   - 全站严格保持**单一全局 `<audio>` 实例**（由成员 A 在 `GlobalPlayer.tsx` 中维护），**成员 B 严禁在 `LyricsModal` 或其他组件内新建独立 `<audio>` 元素**。
@@ -205,7 +205,7 @@ echo-archive/
 | 成员 | 负责业务模块（专属目录） | 跨模块工程任务（满足 Slide 7 要求） | 负责审查（Code Review）的范围 |
 | :--- | :--- | :--- | :--- |
 | **成员 A（我）** | 1. **核心状态、换肤与真实测试曲库底座**（`src/store/useMusicStore.ts`、`src/services/musicApi.ts`、`src/utils/lrc.ts` 统一封装 `parseLrc`/`findActiveLrcIndex` 等共享纯函数、`aiMatcher.ts`；第 0 天冻结 `src/index.css`；**将预置曲库升级为 15–20 首真实轻量化 MP3 样本**，涵盖多语种、多情绪、男女对唱，并内置 1–2 首翻唱曲目的原始偏移 LRC 与校准后歌词 `alignedLrcRaw` 及 1 首坏轨演示）<br>2. **全局壳层与换肤控制台**（`src/components/Sidebar.tsx` + `ToastContainer.tsx`：主导航、**创建的歌单快捷分组联动 `activeTab` 与 `filters`**、通过 `--accent`/`--aura-1/2/3` 驱动**深浅切换与随歌流转/多色氛围主题**、全局 `showToast` 统一收口）<br>3. **单一全局 `<audio>` 播放器与全屏浮层**（`src/modules/player/GlobalPlayer.tsx` + `NowPlayingOverlay.tsx`：**维护全站唯一 `<audio>` 实例并向 Store 暴露 `play()`/`pause()`/`seek(timeInSeconds)`/`loadTrackPaused(song)` 及只读 `currentTime`/`isPlaying`/`currentSong`**；播放/切歌、`playMode` 切换、拖动锁、音量、队列抽屉、CSS 律动条、坏轨自动跳过；**点击封面展开页面全屏沉浸式浮层**，复用 `lrc.ts` 渲染“大字居中沉浸式观赏歌词”，不切路由保活音频，左大封面/进度/音量 + 右居中滚动歌词点击 seek，顶部收起按钮 + `Esc` 退出）<br>4. **AI 语义点歌台**（`src/modules/ai-dj/` + `services/musicApi.ts`：**升级为兼容 OpenAI 格式的真实大模型 API 语义分析与匹配度排序**，发送曲库「歌名/歌手/标签/完整歌词」作为上下文，支持多维模糊描述推理，按 **0%–100% 匹配度**从高到低返回推荐列表及一句话匹配理由；未配置 Key 或网络异常自动降级本地规则匹配）<br>5. **[选做提高项 Stretch Goal] 自动对轴实验室**（`src/modules/align-lab/`：作为左侧边栏独立导航入口，承担本地音频与歌词自动对齐模型联调及成果对比展示，与成员 B 弹窗完全解耦） | 1. **统一状态、契约、样式与入口冻结**：冻结 `music.ts`（含 `isLocalBlob`/`alignedLrcRaw`/`PlayMode`）、`useMusicStore.ts`（含单轨播控 `play`/`pause`/`seek`/`loadTrackPaused`）、`index.css`，并在 `App.tsx` 一次性预挂载双方全模块占位。<br>2. **Vitest 单元测试设施**：编写 `lrc.ts`、坏轨保护与 **`playMode` 三种播放模式**等核心单测。<br>3. **构建与在线部署**：配置 `vercel.json`，完成生产构建验证与线上 URL 发布。 | 审查成员 B 的：<br>- `library`/`lyrics`/`stats` 是否正确消费 Store 契约（禁止绕过 Store 直接写 `localStorage` 或修改 `useMusicStore.ts`）<br>- **`LyricsModal.tsx` 中严禁新建 `<audio>` 元素，且正确执行 `useEffect` `pause()` + `loadTrackPaused(song)` 防冲突播控协议**<br>- **是否严格复用 `src/index.css` 与 `ui-preview.html`（`ui-preview_2.html`）的深色玻璃拟态 CSS 变量与卡片规范，未引入外部 UI 组件库或覆盖全局背景样式**，且所有提示均走 `showToast`<br>- Playwright E2E 用例断言是否覆盖异常路径 |
-| **成员 B（队友）** | 1. **曲库总览与多维检索**（`src/modules/library/`：紧致单行列表/按专辑/按歌手三态视图、语种/心情筛选、严格/模糊切换、单曲/整组入队、空状态重置；**自动响应侧边栏快捷歌单更新的 `filters`**；**头图区“导入单曲 / 导入文件夹”**，通过 `URL.createObjectURL` 导入 `.mp3/.wav/.flac` 等本地音频、**创建临时 `Audio` 对象读取 `loadedmetadata` 获取 `durationSec`（失败兜底 `0` 展示 `--:--`）**、自动扫描同路径同名 `.lrc` 歌词、未匹配填默认占位，调用 `addImportedSongs` 并标记 `isLocalBlob: true`）<br>2. **纯前端歌词工作台弹窗**（`src/modules/lyrics/LyricsModal.tsx`：**算法共享 + 视图隔离 + 纯前端人工校对**，复用 `src/utils/lrc.ts`，**不涉及任何自动对齐模型推理或后端通信，严禁新建 `<audio>` 元素**；打开时 `useEffect` 自动检测并调用 `pause()` + `loadTrackPaused(song)` 切至目标曲目；顶部通过 Store 只读 `currentTime`/`isPlaying`/`currentSong` 展示迷你播控与毫秒级时钟，并调用全局 `play()`/`pause()`/`seek(timeInSeconds)` 试听；下方支持**逐行 `-0.1s` / `+0.1s` 起止时间微调**、时间戳与错别字修改、整体 `±0.5s` 偏移、保存同步全局曲库并**导出 `.lrc` 文件**）<br>3. **极简统计看板**（`src/modules/stats/`：KPI 卡片、Top 5 排行、复核率与标签分布）<br>4. **UI 风格对齐与防走样遵守**：曲库页、歌词弹窗与统计页严格复用 `src/index.css` 与 `ui-preview.html`（`ui-preview_2.html`）定义的深色玻璃拟态 CSS 变量与卡片规范（`.glass-panel`/`.glass-modal`/`.accent-btn`/`.accent-text`），**禁止引入外部 UI 组件库或覆盖全局背景样式**；所有提示调用 `showToast` | 1. **代码规范与静态检查治理**：维护 ESLint / Prettier 规则，主导全仓 `lint` & `format:check` 清零与规范留痕。<br>2. **Playwright 自动化脚本测试**：编写覆盖核心流程 A/B 与异常恢复的 E2E 端到端测试脚本。<br>3. **团队项目文档汇总**：按 8 章节模板汇总团队文档与双方 ACU/ADR 证据。 | 审查成员 A 的：<br>- `Sidebar`/`player`/`ai-dj` 的响应式适配与深浅毛玻璃对比度一致性<br>- 播放器边界状态（拖动不回弹、坏轨不死循环、`playMode` 切换、全屏浮层不中断音频、单轨播控同步）与大模型 API 异常降级提示是否清晰 |
+| **成员 B（队友）** | **【硬约束 · 必须对齐的接口与规范】**<br>1. **曲库总览（`src/modules/library/`）**：消费并响应 Store 筛选与快捷歌单状态；支持严格/模糊搜索、入队与空状态重置；支持本地音频导入并标记 `isLocalBlob: true`、解析 `durationSec`（未知兜底 `--:--`）及同名 `.lrc` 匹配，调用 `addImportedSongs` 入库。<br>2. **纯前端歌词工作台（`src/modules/lyrics/LyricsModal.tsx`）**：**算法共享 + 视图隔离 + 纯前端人工校对**，复用 `src/utils/lrc.ts`，**不涉及模型推理或后端通信，严禁新建 `<audio>`**；打开时 `useEffect` 检测并调用 `pause()` + `loadTrackPaused(song)`；播控联动全局 `play()`/`pause()`/`seek(timeInSeconds)` 与只读 `currentTime`/`isPlaying`/`currentSong`；保存时校验格式（负值钳制 `00:00.00`）并调用 `updateSongLyrics(songId, newRawLrc)` 同步全局，支持导出 `.lrc`。<br>3. **统计看板（`src/modules/stats/`）**：只读消费 Store 中的 `songs`（`playCount`、语种、情绪、`lyricsStatus` 等）。<br>4. **视觉与提示红线**：严格复用 `src/index.css` 与 `ui-preview.html`（`ui-preview_2.html`）的深色玻璃拟态语义类（`.glass-panel`/`.glass-modal`/`.accent-*`），**禁止引入外部 UI 组件库或覆盖全局背景**；提示统一调用 `showToast`，页面底部预留安全间距不被播放器遮挡。<br><br>**【自由发挥区 · 成员 B 自主设计】**<br>- **曲库页**：展示形态（列表 / 卡片 / 分组聚合视图）、头图区版式及本地时长解析实现方式自由发挥。<br>- **歌词弹窗**：弹窗内部排版、时间微调步长/快捷打点交互（如自定义快捷按钮、键盘微调、单句循环等）及标准 `.lrc` 导出格式细节自由发挥。<br>- **统计页**：统计维度、可视化图表样式与趣味指标展示自由创意设计。 | 1. **代码规范与静态检查治理**：维护 ESLint / Prettier 规则，主导全仓 `lint` & `format:check` 清零与规范留痕。<br>2. **Playwright 自动化脚本测试**：编写覆盖核心流程 A/B 与异常恢复的 E2E 端到端测试脚本。<br>3. **团队项目文档汇总**：按 8 章节模板汇总团队文档与双方 ACU/ADR 证据。 | 审查成员 A 的：<br>- `Sidebar`/`player`/`ai-dj` 的响应式适配与深浅毛玻璃对比度一致性<br>- 播放器边界状态（拖动不回弹、坏轨不死循环、`playMode` 切换、全屏浮层不中断音频、单轨播控同步）与大模型 API 异常降级提示是否清晰 |
 
 ### 5.3 Git 协作与防冲突工作流
 1. **契约先行：** 项目骨架阶段已将 `src/types/music.ts`、`src/store/useMusicStore.ts`、`src/data/mockSongs.ts` 与 `src/utils/lrc.ts` 算法签名定稿；开发期如需新增字段，必须由双方确认后由成员 A 统一提交到 `main`，成员 B `git pull --rebase` 后继续。
@@ -257,11 +257,16 @@ echo-archive/
    - **侧边栏快捷歌单与换肤控制台：** 左侧边栏的“创建的歌单（快捷筛选分组）”与“外观与氛围控制台”均由成员 A 在 `Sidebar.tsx` + `useMusicStore.ts` 中维护；点击歌单快捷分组时自动将 `activeTab` 切至 `'library'` 并更新 Store 中的 `filters`，成员 B 的 `LibraryView` 自动响应即可。
    - **安全滚动内边距与 Tailwind v3 避坑：** 主内容区底部固定预留 **`pb-32`（128px）安全内边距**；严禁手写非 5 倍数的透明度后缀（如 `/88`、`/12`、`/2`），否则 Tailwind v3 编译期会静默丢弃样式导致深色模式失效。
    - **底部悬浮毛玻璃播放器（`h-[80px]`，悬浮留边）：** 左侧显示封面、歌名、歌手与播放态声波条（**点击封面缩略图平滑展开页面全屏沉浸式双栏播放浮层**，左侧大封面/进度/音量 + 右侧居中大字滚动歌词点击跳转，顶部收起按钮 + `Esc` 退出，不切路由保活音频）；中间为上一首 / 大圆形播放暂停键 / 下一首 + **播放模式切换（列表循环/单曲循环/随机）** + **分层 4px 细轨道进度条**（带 `isDragging` 拖动锁，禁止直接给 16px `<input>` 涂背景色）；右侧为“词”弹窗入口、细轨音量条与队列抽屉按钮。
-2. **曲库与歌词工作台展示规范（由成员 B 在 `src/modules/library/` 与 `src/modules/lyrics/` 落地）：**
-   - **歌单/曲库头图区：** 左侧大尺寸圆角封面（`160px–176px`）+ 右侧大标题、统计摘要与 `.accent-btn` 样式的 `▶ 播放全部` 主按钮 + `+ 全部加入队列` 次按钮，并配备 **“导入单曲 / 导入文件夹”** 操作按钮（支持本地音频临时入库、通过临时 `Audio` 读取 `loadedmetadata` 获取时长以及同路径同名 `.lrc` 自动匹配）。
-   - **紧致单行曲目列表（替换大卡片网格）：** 按 `序号（播放中显示主题色跳动声波）` → `小封面 + 歌名` → `歌手` → `专辑` → `情绪胶囊` → `复核状态圆点` → `时长（未知显示 --:--）` → `悬浮操作图标（播放/入队/歌词复核）` 排列，支持双击整行立即播放。
-   - **视图切换分段按钮：** 提供 **`歌曲列表` | `按专辑查看` | `按歌手查看`** 三态切换；在专辑/歌手模式下按对应维度聚合展示封面头与紧致子列表，同时保留搜索框、严格/模糊匹配切换及语种/心情筛选胶囊。
-   - **纯前端歌词工作台弹窗（`LyricsModal.tsx`）：** 严格使用 `.glass-modal` 容器，**严禁新建 `<audio>` 实例**，通过单轨播控协议（`pause()` + `loadTrackPaused(song)` + `play()`/`seek()`）联动全局音频，顶部展示迷你播控与实时毫秒级时间，下方聚焦逐行 `-0.1s/+0.1s` 微调、直接修改时间戳与错别字及导出 `.lrc`（不涉及任何模型推理或后端通信）。
+2. **成员 B 模块规范：硬约束与自由发挥边界（`library`、`lyrics`、`stats`）：**
+   - **硬约束（必须对齐）：**
+     - 严格复用 `src/index.css` 语义类（`.glass-panel`、`.glass-modal`、`.accent-btn`、`.accent-text`、`.accent-soft-bg`）与深色玻璃拟态 CSS 变量，**禁止引入外部 UI 组件库或覆盖全局背景样式**；提示统一调用 `showToast`，主内容底部预留安全间距（`pb-32`）不被播放器遮挡。
+     - `library` 必须消费并响应 Store 筛选与快捷歌单状态，支持本地音频导入标记 `isLocalBlob: true` 与 `durationSec`（未知兜底 `--:--`）。
+     - `lyrics`（`LyricsModal.tsx`）外框使用 `.glass-modal`，**严禁新建 `<audio>` 实例**，严格遵循 `useEffect` `pause()` + `loadTrackPaused(song)` + `play()`/`pause()`/`seek()` 单轨协议，保存时校验并调用 `updateSongLyrics` 且支持导出 `.lrc`。
+     - `stats` 只读消费 Store 中的 `songs` 元数据（`playCount`、语种、情绪、`lyricsStatus` 等），外框复用 `.glass-panel`。
+   - **自由发挥区（设计权完全交还成员 B）：**
+     - **曲库页（`library`）：** 展示形态（紧致列表 / 卡片 / 分组聚合视图）、头图布局及本地音频时长解析实现方式，均由成员 B 自主设计发挥。
+     - **歌词工作台（`lyrics`）：** 弹窗内部区域排版、时间微调步长/快捷打点交互（如自定义微调步长、键盘微调、单句循环等）及标准 `.lrc` 导出格式细节，均由成员 B 自由设计实现。
+     - **统计看板（`stats`）：** 统计维度、可视化图表样式与趣味指标展示，均由成员 B 自主创意设计。
 3. **壳组件与选做模块入口说明：**
    - 第 0 天已由 **成员 A** 完成 `Sidebar.tsx`、`ToastContainer.tsx` 与 `App.tsx` 的预挂载定稿；“本地音频与歌词自动对齐模型联调（`align-lab`）”作为**成员 A 负责的选做提高项（Stretch Goal）**挂载在左侧边栏独立导航入口，双方按本施工规范在各自专属目录并行填充功能即可。
 
