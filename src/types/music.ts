@@ -10,7 +10,7 @@ export type SearchMode = 'fuzzy' | 'strict';
 
 export type ThemeMode = 'light' | 'dark';
 
-export type NavTab = 'library' | 'ai-dj' | 'stats';
+export type NavTab = 'library' | 'ai-dj' | 'stats' | 'align-lab';
 
 export type PlayMode = 'sequence' | 'single' | 'shuffle';
 
@@ -48,6 +48,8 @@ export interface Song {
   aura: SongAura;
   audioUrl: string;
   lrcRaw: string;
+  /** 仅预留给成员 A 的选做提高项（align-lab）存放自动对齐校准歌词 */
+  alignedLrcRaw?: string;
   lyricsStatus: LyricsReviewStatus;
   playCount: number;
   note?: string;
@@ -57,6 +59,12 @@ export interface Song {
   isDemoBrokenAudio?: boolean;
 }
 
+export interface AiRecommendationItem {
+  songId: string;
+  matchScore: number;
+  reason: string;
+}
+
 export interface AiParsedIntent {
   rawPrompt: string;
   matchedLanguages: LanguageTag[];
@@ -64,6 +72,7 @@ export interface AiParsedIntent {
   keywords: string[];
   reason: string;
   mode: 'api' | 'local-fallback';
+  recommendations?: AiRecommendationItem[];
 }
 
 export interface ToastItem {
@@ -76,6 +85,7 @@ export interface MusicStoreState {
   songs: Song[];
   queue: string[];
   currentSongId: string | null;
+  currentSong: Song | null;
   isPlaying: boolean;
   playMode: PlayMode;
   currentTime: number;
@@ -97,6 +107,12 @@ export interface MusicStoreState {
 }
 
 export interface MusicStoreActions {
+  /** 标准单轨播控（供全局播放器与成员 B 歌词工作台弹窗调用） */
+  play: () => void;
+  pause: () => void;
+  seek: (timeInSeconds: number) => void;
+  loadTrackPaused: (song: Song) => void;
+
   playSong: (songId: string) => void;
   playQueue: (songIds: string[], startIndex?: number) => void;
   addToQueue: (songId: string) => void;

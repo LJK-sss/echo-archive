@@ -1,12 +1,21 @@
-import { BarChart3, Disc3, Menu, Music, Sparkles, X } from 'lucide-react';
+import {
+  BarChart3,
+  Disc3,
+  Menu,
+  Music,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { PLAYLIST_SHORTCUTS, STYLE_PRESETS } from '../data/mockSongs';
 import { useMusicStore } from '../store/useMusicStore';
 import type { NavTab } from '../types/music';
 
-const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Music }[] = [
+const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Music; badge?: string }[] = [
   { id: 'ai-dj', label: '发现 / AI 点歌', icon: Sparkles },
   { id: 'library', label: '本地曲库', icon: Music },
   { id: 'stats', label: '数据统计', icon: BarChart3 },
+  { id: 'align-lab', label: '自动对轴', icon: SlidersHorizontal, badge: '选做' },
 ];
 
 interface SidebarProps {
@@ -97,7 +106,7 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
                       setActiveTab(item.id);
                       onCloseMobile();
                     }}
-                    className={`group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition ${
+                    className={`group relative flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition ${
                       active
                         ? 'accent-soft-bg font-semibold text-slate-900 dark:text-white'
                         : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
@@ -109,8 +118,15 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
                         style={{ backgroundColor: 'var(--accent)' }}
                       />
                     )}
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.badge && (
+                      <span className="rounded bg-black/10 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}

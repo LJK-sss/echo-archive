@@ -6,12 +6,10 @@ import { findActiveLrcIndex, parseLrc } from '../../utils/lrc';
 export function NowPlayingOverlay() {
   const isNowPlayingOpen = useMusicStore((s) => s.isNowPlayingOpen);
   const closeNowPlaying = useMusicStore((s) => s.closeNowPlaying);
-  const songs = useMusicStore((s) => s.songs);
-  const currentSongId = useMusicStore((s) => s.currentSongId);
+  const currentSong = useMusicStore((s) => s.currentSong);
   const currentTime = useMusicStore((s) => s.currentTime);
-  const setCurrentTime = useMusicStore((s) => s.setCurrentTime);
+  const seek = useMusicStore((s) => s.seek);
 
-  const currentSong = songs.find((s) => s.id === currentSongId) ?? null;
   const lines = useMemo(
     () => (currentSong ? parseLrc(currentSong.lrcRaw) : []),
     [currentSong],
@@ -65,7 +63,7 @@ export function NowPlayingOverlay() {
             <button
               key={`${line.timeSec}-${i}`}
               type="button"
-              onClick={() => setCurrentTime(line.timeSec, true)}
+              onClick={() => seek(line.timeSec)}
               className={`block w-full rounded-xl px-4 py-2 text-lg transition ${
                 i === activeIdx
                   ? 'accent-text font-bold'

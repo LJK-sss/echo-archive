@@ -8,12 +8,34 @@ describe('useMusicStore frozen contracts & boundaries', () => {
     useMusicStore.getState().resetStoreForTest();
   });
 
-  it('initializes with dark glass theme, sequence playMode, and 10 mock songs', () => {
+  it('initializes with dark glass theme, sequence playMode, currentSong, and 10 mock songs', () => {
     const state = useMusicStore.getState();
     expect(state.theme).toBe('dark');
     expect(state.stylePreset).toBe('auto');
     expect(state.playMode).toBe('sequence');
+    expect(state.currentSong?.id).toBe('song-01');
     expect(state.songs).toHaveLength(10);
+  });
+
+  it('supports single-<audio> actions: play, pause, seek, and loadTrackPaused', () => {
+    const store = useMusicStore.getState();
+    store.play();
+    expect(useMusicStore.getState().isPlaying).toBe(true);
+
+    store.seek(3.45);
+    expect(useMusicStore.getState().currentTime).toBe(3.45);
+    expect(useMusicStore.getState().seekVersion).toBeGreaterThan(0);
+
+    store.pause();
+    expect(useMusicStore.getState().isPlaying).toBe(false);
+
+    store.play();
+    store.loadTrackPaused(MOCK_SONGS[2]);
+    const next = useMusicStore.getState();
+    expect(next.currentSongId).toBe('song-03');
+    expect(next.currentSong?.id).toBe('song-03');
+    expect(next.isPlaying).toBe(false);
+    expect(next.currentTime).toBe(0);
   });
 
   it('deduplicates songs when adding to queue and fires showToast', () => {
@@ -80,6 +102,15 @@ describe('useMusicStore frozen contracts & boundaries', () => {
     expect(next.activeTab).toBe('library');
     expect(next.activeShortcutId).toBe('late-focus');
     expect(next.selectedMoods).toEqual(['深夜', '专注']);
+  });
+
+  it('keeps currentSong synced when updateSongLyrics runs', () => {
+    const store = useMusicStore.getState();
+    store.updateSongLyrics('song-01', '[00:00.00]已同步歌词');
+
+    const next = useMusicStore.getState();
+    expect(next.currentSong?.lrcRaw).toBe('[00:00.00]已同步歌词');
+    expect(next.currentSong?.lyricsStatus).toBe('reviewed');
   });
 
   it('auto-skips broken audio and stops if all songs in queue fail', () => {

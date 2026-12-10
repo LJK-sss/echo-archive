@@ -84,6 +84,27 @@ export function shiftLrcOffset(raw: string, deltaSec: number): string {
 }
 
 /**
+ * 对单行歌词时间戳执行微调（如 -0.1s / +0.1s），负值自动钳制为 0 并重新按时间排序
+ */
+export function shiftSingleLrcLine(
+  lines: LrcLine[],
+  index: number,
+  deltaSec: number,
+): LrcLine[] {
+  if (index < 0 || index >= lines.length) return lines;
+  return lines
+    .map((line, i) =>
+      i === index
+        ? {
+            ...line,
+            timeSec: Math.max(0, Number((line.timeSec + deltaSec).toFixed(2))),
+          }
+        : line,
+    )
+    .sort((a, b) => a.timeSec - b.timeSec);
+}
+
+/**
  * 根据当前播放时间查找高亮歌词索引；若尚未到达第一句返回 -1
  */
 export function findActiveLrcIndex(lines: LrcLine[], currentTimeSec: number): number {

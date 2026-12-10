@@ -5,6 +5,7 @@ import {
   formatLrcTime,
   parseLrc,
   shiftLrcOffset,
+  shiftSingleLrcLine,
   validateLrcRaw,
 } from '../../utils/lrc';
 
@@ -24,6 +25,15 @@ describe('LRC utility functions', () => {
     const shifted = shiftLrcOffset(raw, -0.5);
 
     expect(shifted).toBe(`[00:00.00]Intro\n[00:02.00]Verse`);
+  });
+
+  it('shifts a single LRC line by ±0.1s with 0 lower clamp and sort', () => {
+    const lines = parseLrc(`[00:00.05]A\n[00:02.00]B`);
+    const clamped = shiftSingleLrcLine(lines, 0, -0.1);
+    expect(clamped[0].timeSec).toBe(0);
+
+    const moved = shiftSingleLrcLine(lines, 1, 0.1);
+    expect(moved[1].timeSec).toBe(2.1);
   });
 
   it('finds active line index across playback boundaries', () => {

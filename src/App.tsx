@@ -3,6 +3,7 @@ import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
 import { STYLE_PRESETS } from './data/mockSongs';
 import { AiDjPanel } from './modules/ai-dj/AiDjPanel';
+import { AlignLabPanel } from './modules/align-lab/AlignLabPanel';
 import { LibraryView } from './modules/library/LibraryView';
 import { LyricsModal } from './modules/lyrics/LyricsModal';
 import { GlobalPlayer } from './modules/player/GlobalPlayer';
@@ -22,12 +23,9 @@ export default function App() {
   const theme = useMusicStore((s) => s.theme);
   const stylePreset = useMusicStore((s) => s.stylePreset);
   const activeTab = useMusicStore((s) => s.activeTab);
-  const songs = useMusicStore((s) => s.songs);
-  const currentSongId = useMusicStore((s) => s.currentSongId);
+  const currentSong = useMusicStore((s) => s.currentSong);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
-  const currentSong = songs.find((s) => s.id === currentSongId) ?? null;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -88,6 +86,7 @@ export default function App() {
             {activeTab === 'library' && <LibraryView />}
             {activeTab === 'ai-dj' && <AiDjPanel />}
             {activeTab === 'stats' && <StatsDashboard />}
+            {activeTab === 'align-lab' && <AlignLabPanel />}
           </main>
         </div>
       </div>

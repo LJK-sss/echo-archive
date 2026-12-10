@@ -19,11 +19,19 @@ function cloneInitialSongs(): Song[] {
   }));
 }
 
+function resolveCurrentSong(songs: Song[], currentSongId: string | null): Song | null {
+  if (!currentSongId) return null;
+  return songs.find((s) => s.id === currentSongId) ?? null;
+}
+
 function getInitialState(): MusicStoreState {
+  const songs = cloneInitialSongs();
+  const currentSongId = 'song-01';
   return {
-    songs: cloneInitialSongs(),
+    songs,
     queue: ['song-01', 'song-02', 'song-03'],
-    currentSongId: 'song-01',
+    currentSongId,
+    currentSong: resolveCurrentSong(songs, currentSongId),
     isPlaying: false,
     playMode: 'sequence',
     currentTime: 0,
@@ -56,10 +64,49 @@ export const useMusicStore = create<MusicStore>()(
     (set, get) => ({
       ...getInitialState(),
 
+      play: () => {
+        const state = get();
+        if (!state.currentSongId) {
+          const fallbackId = state.queue[0] ?? state.songs[0]?.id ?? null;
+          if (!fallbackId) return;
+          state.playSong(fallbackId);
+          return;
+        }
+        set({
+          isPlaying: true,
+          currentSong: resolveCurrentSong(state.songs, state.currentSongId),
+        });
+      },
+
+      pause: () => set({ isPlaying: false }),
+
+      seek: (timeInSeconds) =>
+        set((state) => ({
+          currentTime: Math.max(0, Number.isFinite(timeInSeconds) ? timeInSeconds : 0),
+          seekVersion: state.seekVersion + 1,
+        })),
+
+      loadTrackPaused: (song) => {
+        const state = get();
+        const inStore = state.songs.find((s) => s.id === song.id);
+        const nextSongs = inStore ? state.songs : [song, ...state.songs];
+        const targetSong = inStore ?? song;
+
+        set({
+          songs: nextSongs,
+          currentSongId: targetSong.id,
+          currentSong: targetSong,
+          isPlaying: false,
+          currentTime: 0,
+          seekVersion: state.seekVersion + 1,
+          failedSongIds: state.failedSongIds.filter((id) => id !== targetSong.id),
+        });
+      },
+
       playSong: (songId) => {
         const state = get();
-        const exists = state.songs.some((s) => s.id === songId);
-        if (!exists) return;
+        const target = state.songs.find((s) => s.id === songId);
+        if (!target) return;
 
         const nextQueue = state.queue.includes(songId)
           ? state.queue
@@ -68,6 +115,7 @@ export const useMusicStore = create<MusicStore>()(
         set({
           queue: nextQueue,
           currentSongId: songId,
+          currentSong: target,
           isPlaying: true,
           currentTime: 0,
           seekVersion: state.seekVersion + 1,
@@ -76,18 +124,21 @@ export const useMusicStore = create<MusicStore>()(
       },
 
       playQueue: (songIds, startIndex = 0) => {
+        const state = get();
         const validIds = Array.from(new Set(songIds)).filter((id) =>
-          get().songs.some((s) => s.id === id),
+          state.songs.some((s) => s.id === id),
         );
         if (validIds.length === 0) return;
 
         const safeIndex = Math.max(0, Math.min(startIndex, validIds.length - 1));
+        const nextId = validIds[safeIndex];
         set({
           queue: validIds,
-          currentSongId: validIds[safeIndex],
+          currentSongId: nextId,
+          currentSong: resolveCurrentSong(state.songs, nextId),
           isPlaying: true,
           currentTime: 0,
-          seekVersion: get().seekVersion + 1,
+          seekVersion: state.seekVersion + 1,
           failedSongIds: [],
         });
       },
@@ -102,9 +153,11 @@ export const useMusicStore = create<MusicStore>()(
           return;
         }
 
+        const nextCurrentId = state.currentSongId ?? songId;
         set({
           queue: [...state.queue, songId],
-          currentSongId: state.currentSongId ?? songId,
+          currentSongId: nextCurrentId,
+          currentSong: resolveCurrentSong(state.songs, nextCurrentId),
         });
         state.showToast('success', `已将《${song.title}》加入播放队列`);
       },
@@ -119,9 +172,11 @@ export const useMusicStore = create<MusicStore>()(
           return;
         }
 
+        const nextCurrentId = state.currentSongId ?? newIds[0];
         set({
           queue: [...state.queue, ...newIds],
-          currentSongId: state.currentSongId ?? newIds[0],
+          currentSongId: nextCurrentId,
+          currentSong: resolveCurrentSong(state.songs, nextCurrentId),
         });
         state.showToast('success', `已将 ${newIds.length} 首曲目加入播放队列`);
       },
@@ -140,6 +195,7 @@ export const useMusicStore = create<MusicStore>()(
         set({
           queue: nextQueue,
           currentSongId: nextCurrentId,
+          currentSong: resolveCurrentSong(state.songs, nextCurrentId),
           isPlaying: nextIsPlaying,
           currentTime: state.currentSongId === songId ? 0 : state.currentTime,
         });
@@ -149,6 +205,7 @@ export const useMusicStore = create<MusicStore>()(
         set({
           queue: [],
           currentSongId: null,
+          currentSong: null,
           isPlaying: false,
           currentTime: 0,
           failedSongIds: [],
@@ -165,8 +222,10 @@ export const useMusicStore = create<MusicStore>()(
 
         if (fresh.length === 0) return;
 
+        const nextSongs = [...fresh, ...state.songs];
         set({
-          songs: [...fresh, ...state.songs],
+          songs: nextSongs,
+          currentSong: resolveCurrentSong(nextSongs, state.currentSongId),
           activeTab: 'library',
         });
         state.showToast('success', `已成功导入 ${fresh.length} 首本地曲目`);
@@ -174,13 +233,11 @@ export const useMusicStore = create<MusicStore>()(
 
       togglePlay: () => {
         const state = get();
-        if (!state.currentSongId) {
-          const fallbackId = state.queue[0] ?? state.songs[0]?.id ?? null;
-          if (!fallbackId) return;
-          state.playSong(fallbackId);
-          return;
+        if (state.isPlaying) {
+          state.pause();
+        } else {
+          state.play();
         }
-        set({ isPlaying: !state.isPlaying });
       },
 
       setIsPlaying: (playing) => set({ isPlaying: playing }),
@@ -214,6 +271,7 @@ export const useMusicStore = create<MusicStore>()(
           const randomId = candidates[Math.floor(Math.random() * candidates.length)];
           set({
             currentSongId: randomId,
+            currentSong: resolveCurrentSong(state.songs, randomId),
             currentTime: 0,
             seekVersion: state.seekVersion + 1,
             isPlaying: true,
@@ -225,8 +283,10 @@ export const useMusicStore = create<MusicStore>()(
           ? state.queue.indexOf(state.currentSongId)
           : -1;
         const nextIndex = (currentIndex + 1) % state.queue.length;
+        const nextId = state.queue[nextIndex];
         set({
-          currentSongId: state.queue[nextIndex],
+          currentSongId: nextId,
+          currentSong: resolveCurrentSong(state.songs, nextId),
           currentTime: 0,
           seekVersion: state.seekVersion + 1,
           isPlaying: true,
@@ -242,6 +302,7 @@ export const useMusicStore = create<MusicStore>()(
           const randomId = candidates[Math.floor(Math.random() * candidates.length)];
           set({
             currentSongId: randomId,
+            currentSong: resolveCurrentSong(state.songs, randomId),
             currentTime: 0,
             seekVersion: state.seekVersion + 1,
             isPlaying: true,
@@ -253,8 +314,10 @@ export const useMusicStore = create<MusicStore>()(
           ? state.queue.indexOf(state.currentSongId)
           : 0;
         const prevIndex = (currentIndex - 1 + state.queue.length) % state.queue.length;
+        const prevId = state.queue[prevIndex];
         set({
-          currentSongId: state.queue[prevIndex],
+          currentSongId: prevId,
+          currentSong: resolveCurrentSong(state.songs, prevId),
           currentTime: 0,
           seekVersion: state.seekVersion + 1,
           isPlaying: true,
@@ -277,35 +340,47 @@ export const useMusicStore = create<MusicStore>()(
       setPlayMode: (mode) => set({ playMode: mode }),
 
       updateSongLyrics: (songId, newLrcRaw) => {
-        set((state) => ({
-          songs: state.songs.map((song) =>
+        set((state) => {
+          const nextSongs = state.songs.map((song) =>
             song.id === songId
-              ? { ...song, lrcRaw: newLrcRaw, lyricsStatus: 'reviewed' }
+              ? { ...song, lrcRaw: newLrcRaw, lyricsStatus: 'reviewed' as const }
               : song,
-          ),
-        }));
+          );
+          return {
+            songs: nextSongs,
+            currentSong: resolveCurrentSong(nextSongs, state.currentSongId),
+          };
+        });
       },
 
       shiftSongLyricsOffset: (songId, deltaSec) => {
-        set((state) => ({
-          songs: state.songs.map((song) =>
+        set((state) => {
+          const nextSongs = state.songs.map((song) =>
             song.id === songId
               ? {
                   ...song,
                   lrcRaw: shiftLrcOffset(song.lrcRaw, deltaSec),
-                  lyricsStatus: 'reviewed',
+                  lyricsStatus: 'reviewed' as const,
                 }
               : song,
-          ),
-        }));
+          );
+          return {
+            songs: nextSongs,
+            currentSong: resolveCurrentSong(nextSongs, state.currentSongId),
+          };
+        });
       },
 
       incrementPlayCount: (songId) => {
-        set((state) => ({
-          songs: state.songs.map((song) =>
+        set((state) => {
+          const nextSongs = state.songs.map((song) =>
             song.id === songId ? { ...song, playCount: song.playCount + 1 } : song,
-          ),
-        }));
+          );
+          return {
+            songs: nextSongs,
+            currentSong: resolveCurrentSong(nextSongs, state.currentSongId),
+          };
+        });
       },
 
       toggleTheme: () =>
@@ -402,10 +477,11 @@ export const useMusicStore = create<MusicStore>()(
           return;
         }
 
-        const nextSongObj = state.songs.find((s) => s.id === nextValidId);
+        const nextSongObj = state.songs.find((s) => s.id === nextValidId) ?? null;
         set({
           failedSongIds: updatedFailed,
           currentSongId: nextValidId,
+          currentSong: nextSongObj,
           currentTime: 0,
           seekVersion: state.seekVersion + 1,
           isPlaying: true,
@@ -464,6 +540,7 @@ export const useMusicStore = create<MusicStore>()(
           songs: safeSongs,
           queue: safeQueue,
           currentSongId: safeCurrentId,
+          currentSong: resolveCurrentSong(safeSongs, safeCurrentId),
         };
       },
     },
