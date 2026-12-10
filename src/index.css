@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --accent: #ec4141;
+  --accent-soft: rgba(236, 65, 65, 0.14);
+  --accent-glow: rgba(236, 65, 65, 0.32);
+  --aura-1: rgba(236, 65, 65, 0.38);
+  --aura-2: rgba(99, 102, 241, 0.34);
+  --aura-3: rgba(20, 184, 166, 0.28);
+
+  --bg-base: #eef1f7;
+  --glass-sidebar-bg: rgba(255, 255, 255, 0.62);
+  --glass-panel-bg: rgba(255, 255, 255, 0.56);
+  --glass-player-bg: rgba(255, 255, 255, 0.66);
+  --glass-modal-bg: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-border-outer: rgba(15, 23, 42, 0.08);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --track-bg: rgba(15, 23, 42, 0.12);
+}
+
+html.dark {
+  --bg-base: #090a0f;
+  --glass-sidebar-bg: rgba(18, 20, 30, 0.56);
+  --glass-panel-bg: rgba(24, 27, 40, 0.48);
+  --glass-player-bg: rgba(16, 18, 28, 0.62);
+  --glass-modal-bg: rgba(20, 22, 34, 0.76);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-border-outer: rgba(255, 255, 255, 0.08);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --track-bg: rgba(255, 255, 255, 0.16);
+}
+
+body {
+  background-color: var(--bg-base);
+}
+
+/* 真实毛玻璃核心材质类 */
+.glass-sidebar {
+  background: var(--glass-sidebar-bg);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  border-right: 1px solid var(--glass-border-outer);
+  box-shadow: var(--glass-highlight);
+}
+
+.glass-panel {
+  background: var(--glass-panel-bg);
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  border: 1px solid var(--glass-border-outer);
+  box-shadow: var(--glass-highlight), 0 10px 30px -12px rgba(0, 0, 0, 0.25);
+}
+
+.glass-player {
+  background: var(--glass-player-bg);
+  backdrop-filter: blur(36px) saturate(210%);
+  -webkit-backdrop-filter: blur(36px) saturate(210%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 18px 45px -10px rgba(0, 0, 0, 0.45);
+}
+
+.glass-modal {
+  background: var(--glass-modal-bg);
+  backdrop-filter: blur(36px) saturate(200%);
+  -webkit-backdrop-filter: blur(36px) saturate(200%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 24px 60px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* 动态主题语义类 */
+.accent-btn {
+  background-color: var(--accent);
+  box-shadow: 0 10px 24px -6px var(--accent-glow);
+}
+
+.accent-btn:hover {
+  filter: brightness(1.08);
+}
+
+.accent-text {
+  color: var(--accent);
+}
+
+.accent-soft-bg {
+  background-color: var(--accent-soft);
+}
+
+.aura-orb {
+  transition: background 0.7s ease, transform 0.9s ease;
+}
+
+/* 音频律动声波动画 */
+@keyframes eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-1,
+.animate-eq-1 {
+  animation: eq-bar 0.72s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+.eq-2,
+.animate-eq-2 {
+  animation: eq-bar 0.52s ease-in-out 0.16s infinite;
+  transform-origin: bottom;
+}
+
+.eq-3,
+.animate-eq-3 {
+  animation: eq-bar 0.84s ease-in-out 0.28s infinite;
+  transform-origin: bottom;
+}
+
+/* 桌面客户端极细滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.42);
+}

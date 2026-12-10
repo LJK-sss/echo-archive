@@ -1,0 +1,139 @@
+export type LanguageTag = '国语' | '日语' | '英语' | '粤语' | '纯音乐';
+
+export type MoodTag = '治愈' | '深夜' | '专注' | '轻快' | '燃系' | '怀旧' | '雨天';
+
+export type LyricsReviewStatus = 'reviewed' | 'unreviewed';
+
+export type LyricsStatusFilter = 'all' | LyricsReviewStatus;
+
+export type SearchMode = 'fuzzy' | 'strict';
+
+export type ThemeMode = 'light' | 'dark';
+
+export type NavTab = 'library' | 'ai-dj' | 'stats';
+
+export type PlayMode = 'sequence' | 'single' | 'shuffle';
+
+export type StylePreset = 'auto' | 'crimson' | 'aurora' | 'emerald' | 'amber';
+
+export type PlaylistShortcutId =
+  | 'all'
+  | 'late-focus'
+  | 'rainy-heal'
+  | 'unreviewed'
+  | 'reviewed';
+
+export interface SongAura {
+  accent: string;
+  c1: string;
+  c2: string;
+  c3: string;
+}
+
+export interface LrcLine {
+  timeSec: number;
+  text: string;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  year: number;
+  language: LanguageTag;
+  moods: MoodTag[];
+  durationSec: number;
+  coverGradient: string;
+  aura: SongAura;
+  audioUrl: string;
+  lrcRaw: string;
+  lyricsStatus: LyricsReviewStatus;
+  playCount: number;
+  note?: string;
+  /** 本地通过 URL.createObjectURL 临时导入的音频标记，刷新后自动过滤防坏轨 */
+  isLocalBlob?: boolean;
+  /** 仅用于演示音频加载失败自动跳过机制 */
+  isDemoBrokenAudio?: boolean;
+}
+
+export interface AiParsedIntent {
+  rawPrompt: string;
+  matchedLanguages: LanguageTag[];
+  matchedMoods: MoodTag[];
+  keywords: string[];
+  reason: string;
+  mode: 'api' | 'local-fallback';
+}
+
+export interface ToastItem {
+  id: string;
+  type: 'info' | 'success' | 'warning' | 'error';
+  message: string;
+}
+
+export interface MusicStoreState {
+  songs: Song[];
+  queue: string[];
+  currentSongId: string | null;
+  isPlaying: boolean;
+  playMode: PlayMode;
+  currentTime: number;
+  seekVersion: number;
+  volume: number;
+  theme: ThemeMode;
+  stylePreset: StylePreset;
+  activeTab: NavTab;
+  activeShortcutId: PlaylistShortcutId;
+  statusFilter: LyricsStatusFilter;
+  searchQuery: string;
+  searchMode: SearchMode;
+  selectedLanguages: LanguageTag[];
+  selectedMoods: MoodTag[];
+  lyricsModalSongId: string | null;
+  isNowPlayingOpen: boolean;
+  toasts: ToastItem[];
+  failedSongIds: string[];
+}
+
+export interface MusicStoreActions {
+  playSong: (songId: string) => void;
+  playQueue: (songIds: string[], startIndex?: number) => void;
+  addToQueue: (songId: string) => void;
+  addManyToQueue: (songIds: string[]) => void;
+  removeFromQueue: (songId: string) => void;
+  clearQueue: () => void;
+  addImportedSongs: (songs: Song[]) => void;
+  togglePlay: () => void;
+  setIsPlaying: (playing: boolean) => void;
+  setCurrentTime: (timeSec: number, triggerSeek?: boolean) => void;
+  setVolume: (volume: number) => void;
+  nextSong: (isAutoEnded?: boolean) => void;
+  prevSong: () => void;
+  cyclePlayMode: () => void;
+  setPlayMode: (mode: PlayMode) => void;
+  updateSongLyrics: (songId: string, newLrcRaw: string) => void;
+  shiftSongLyricsOffset: (songId: string, deltaSec: number) => void;
+  incrementPlayCount: (songId: string) => void;
+  toggleTheme: () => void;
+  setTheme: (theme: ThemeMode) => void;
+  setStylePreset: (preset: StylePreset) => void;
+  setActiveTab: (tab: NavTab) => void;
+  applyPlaylistShortcut: (shortcutId: PlaylistShortcutId) => void;
+  setStatusFilter: (status: LyricsStatusFilter) => void;
+  setSearchQuery: (query: string) => void;
+  setSearchMode: (mode: SearchMode) => void;
+  toggleLanguageFilter: (lang: LanguageTag) => void;
+  toggleMoodFilter: (mood: MoodTag) => void;
+  resetFilters: () => void;
+  openLyricsModal: (songId: string) => void;
+  closeLyricsModal: () => void;
+  openNowPlaying: () => void;
+  closeNowPlaying: () => void;
+  showToast: (type: ToastItem['type'], message: string) => void;
+  dismissToast: (id: string) => void;
+  handleAudioError: (songId: string) => void;
+  resetStoreForTest: () => void;
+}
+
+export type MusicStore = MusicStoreState & MusicStoreActions;

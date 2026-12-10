@@ -1,0 +1,220 @@
+import { BarChart3, Disc3, Menu, Music, Sparkles, X } from 'lucide-react';
+import { PLAYLIST_SHORTCUTS, STYLE_PRESETS } from '../data/mockSongs';
+import { useMusicStore } from '../store/useMusicStore';
+import type { NavTab } from '../types/music';
+
+const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Music }[] = [
+  { id: 'ai-dj', label: '发现 / AI 点歌', icon: Sparkles },
+  { id: 'library', label: '本地曲库', icon: Music },
+  { id: 'stats', label: '数据统计', icon: BarChart3 },
+];
+
+interface SidebarProps {
+  mobileOpen: boolean;
+  onOpenMobile: () => void;
+  onCloseMobile: () => void;
+}
+
+export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProps) {
+  const activeTab = useMusicStore((s) => s.activeTab);
+  const activeShortcutId = useMusicStore((s) => s.activeShortcutId);
+  const theme = useMusicStore((s) => s.theme);
+  const stylePreset = useMusicStore((s) => s.stylePreset);
+
+  const setActiveTab = useMusicStore((s) => s.setActiveTab);
+  const applyPlaylistShortcut = useMusicStore((s) => s.applyPlaylistShortcut);
+  const setTheme = useMusicStore((s) => s.setTheme);
+  const setStylePreset = useMusicStore((s) => s.setStylePreset);
+
+  const currentPreset =
+    STYLE_PRESETS.find((p) => p.id === stylePreset) ?? STYLE_PRESETS[0];
+
+  return (
+    <>
+      {mobileOpen && (
+        <div
+          onClick={onCloseMobile}
+          className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm md:hidden"
+        />
+      )}
+
+      {/* 移动端顶部菜单触发条 */}
+      <div className="fixed left-0 right-0 top-0 z-20 flex items-center justify-between border-b border-black/5 bg-white/60 px-4 py-2.5 backdrop-blur-xl dark:border-white/10 dark:bg-[#10121a]/60 md:hidden">
+        <button
+          type="button"
+          onClick={onOpenMobile}
+          aria-label="打开菜单"
+          className="flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium"
+        >
+          <Menu className="h-4 w-4" />
+          <span>菜单</span>
+        </button>
+        <span className="text-xs font-semibold">EchoArchive</span>
+        <span className="w-10" />
+      </div>
+
+      <aside
+        className={`glass-sidebar fixed inset-y-0 left-0 z-40 flex w-[228px] shrink-0 flex-col pb-28 transition-transform duration-200 md:static md:translate-x-0 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex items-center justify-between px-4 pb-4 pt-5">
+          <div className="flex items-center gap-2.5">
+            <div className="accent-btn flex h-8 w-8 items-center justify-center rounded-xl text-white">
+              <Disc3 className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold tracking-tight">EchoArchive</h1>
+              <p className="text-[10px] tracking-wider text-slate-500 dark:text-slate-400">
+                GLASS MUSIC CLIENT
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="关闭侧边栏"
+            className="rounded-lg p-1 text-slate-400 hover:bg-black/10 dark:hover:bg-white/10 md:hidden"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
+          <div>
+            <div className="mb-2 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              音乐空间
+            </div>
+            <nav className="space-y-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      onCloseMobile();
+                    }}
+                    className={`group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition ${
+                      active
+                        ? 'accent-soft-bg font-semibold text-slate-900 dark:text-white'
+                        : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        className="absolute bottom-2 left-0 top-2 w-1 rounded-r-full"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                      />
+                    )}
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <span>创建的歌单</span>
+              <span className="rounded bg-black/10 px-1.5 py-0.5 text-[10px] dark:bg-white/10">
+                {PLAYLIST_SHORTCUTS.length}
+              </span>
+            </div>
+            <div className="space-y-1">
+              {PLAYLIST_SHORTCUTS.map((sc) => {
+                const active = activeTab === 'library' && activeShortcutId === sc.id;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => {
+                      applyPlaylistShortcut(sc.id);
+                      onCloseMobile();
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs transition ${
+                      active
+                        ? 'bg-black/10 font-semibold text-slate-900 dark:bg-white/15 dark:text-white'
+                        : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <span
+                      className={`h-4 w-4 shrink-0 rounded bg-gradient-to-br ${sc.gradient}`}
+                    />
+                    <span className="truncate">{sc.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* 外观与氛围控制台 */}
+        <div className="mx-3 space-y-2.5 rounded-2xl border border-black/10 bg-black/5 p-3 dark:border-white/10 dark:bg-white/5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              外观材质
+            </span>
+            <div className="inline-flex rounded-lg bg-black/10 p-0.5 text-[11px] dark:bg-black/30">
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                className={`rounded-md px-2 py-0.5 font-medium transition ${
+                  theme === 'dark'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                深色
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                className={`rounded-md px-2 py-0.5 font-medium transition ${
+                  theme === 'light'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                浅色
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>氛围主题</span>
+              <span className="font-medium text-slate-700 dark:text-slate-200">
+                {currentPreset.label}
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {STYLE_PRESETS.map((preset) => {
+                const active = stylePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={preset.label}
+                    aria-label={`切换氛围主题：${preset.label}`}
+                    onClick={() => setStylePreset(preset.id)}
+                    className={`flex h-6 items-center justify-center rounded-lg border transition ${
+                      active
+                        ? 'scale-105 border-slate-900 bg-white/80 dark:border-white dark:bg-white/20'
+                        : 'border-transparent bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/15'
+                    }`}
+                  >
+                    <span className={`h-3.5 w-3.5 rounded-full shadow-sm ${preset.dotClass}`} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}

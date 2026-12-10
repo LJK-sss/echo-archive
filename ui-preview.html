@@ -1,0 +1,2084 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EchoArchive · 真毛玻璃沉浸式音乐客户端原型</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: [
+                'Inter',
+                '"PingFang SC"',
+                '"Hiragino Sans GB"',
+                '"Microsoft YaHei"',
+                'system-ui',
+                'sans-serif',
+              ],
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      :root {
+        --accent: #ec4141;
+        --accent-soft: rgba(236, 65, 65, 0.14);
+        --accent-glow: rgba(236, 65, 65, 0.32);
+        --aura-1: rgba(236, 65, 65, 0.38);
+        --aura-2: rgba(99, 102, 241, 0.34);
+        --aura-3: rgba(20, 184, 166, 0.28);
+
+        --bg-base: #eef1f7;
+        --glass-sidebar-bg: rgba(255, 255, 255, 0.62);
+        --glass-panel-bg: rgba(255, 255, 255, 0.56);
+        --glass-player-bg: rgba(255, 255, 255, 0.66);
+        --glass-modal-bg: rgba(255, 255, 255, 0.78);
+        --glass-border: rgba(255, 255, 255, 0.72);
+        --glass-border-outer: rgba(15, 23, 42, 0.08);
+        --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+        --track-bg: rgba(15, 23, 42, 0.12);
+      }
+
+      html.dark {
+        --bg-base: #090a0f;
+        --glass-sidebar-bg: rgba(18, 20, 30, 0.56);
+        --glass-panel-bg: rgba(24, 27, 40, 0.48);
+        --glass-player-bg: rgba(16, 18, 28, 0.62);
+        --glass-modal-bg: rgba(20, 22, 34, 0.76);
+        --glass-border: rgba(255, 255, 255, 0.12);
+        --glass-border-outer: rgba(255, 255, 255, 0.08);
+        --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        --track-bg: rgba(255, 255, 255, 0.16);
+      }
+
+      body {
+        background-color: var(--bg-base);
+      }
+
+      /* 真实毛玻璃核心材质类 */
+      .glass-sidebar {
+        background: var(--glass-sidebar-bg);
+        backdrop-filter: blur(32px) saturate(190%);
+        -webkit-backdrop-filter: blur(32px) saturate(190%);
+        border-right: 1px solid var(--glass-border-outer);
+        box-shadow: var(--glass-highlight);
+      }
+
+      .glass-panel {
+        background: var(--glass-panel-bg);
+        backdrop-filter: blur(26px) saturate(175%);
+        -webkit-backdrop-filter: blur(26px) saturate(175%);
+        border: 1px solid var(--glass-border-outer);
+        box-shadow: var(--glass-highlight), 0 10px 30px -12px rgba(0, 0, 0, 0.25);
+      }
+
+      .glass-player {
+        background: var(--glass-player-bg);
+        backdrop-filter: blur(36px) saturate(210%);
+        -webkit-backdrop-filter: blur(36px) saturate(210%);
+        border: 1px solid var(--glass-border);
+        box-shadow: var(--glass-highlight), 0 18px 45px -10px rgba(0, 0, 0, 0.45);
+      }
+
+      .glass-modal {
+        background: var(--glass-modal-bg);
+        backdrop-filter: blur(36px) saturate(200%);
+        -webkit-backdrop-filter: blur(36px) saturate(200%);
+        border: 1px solid var(--glass-border);
+        box-shadow: var(--glass-highlight), 0 24px 60px -12px rgba(0, 0, 0, 0.55);
+      }
+
+      .accent-btn {
+        background-color: var(--accent);
+        box-shadow: 0 10px 24px -6px var(--accent-glow);
+      }
+      .accent-btn:hover {
+        filter: brightness(1.08);
+      }
+      .accent-text {
+        color: var(--accent);
+      }
+      .accent-soft-bg {
+        background-color: var(--accent-soft);
+      }
+
+      .aura-orb {
+        transition: background 0.7s ease, transform 0.9s ease;
+      }
+
+      @keyframes eq-bar {
+        0%,
+        100% {
+          transform: scaleY(0.28);
+        }
+        50% {
+          transform: scaleY(1);
+        }
+      }
+      .eq-1 {
+        animation: eq-bar 0.72s ease-in-out infinite;
+        transform-origin: bottom;
+      }
+      .eq-2 {
+        animation: eq-bar 0.52s ease-in-out 0.16s infinite;
+        transform-origin: bottom;
+      }
+      .eq-3 {
+        animation: eq-bar 0.84s ease-in-out 0.28s infinite;
+        transform-origin: bottom;
+      }
+
+      /* 极细滚动条 */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, 0.24);
+        border-radius: 9999px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: rgba(148, 163, 184, 0.42);
+      }
+    </style>
+  </head>
+
+  <body class="h-screen overflow-hidden text-slate-900 antialiased transition-colors duration-300 dark:text-slate-100">
+    <!-- 底层动态氛围光斑画布：为上层所有毛玻璃提供真实色彩折射与模糊渗透 -->
+    <div id="ambientBackdrop" class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      <div
+        id="orb1"
+        class="aura-orb absolute -left-24 -top-24 h-[520px] w-[520px] rounded-full blur-[110px]"
+        style="background: radial-gradient(circle, var(--aura-1) 0%, transparent 70%);"
+      ></div>
+      <div
+        id="orb2"
+        class="aura-orb absolute right-[-100px] top-[15%] h-[560px] w-[560px] rounded-full blur-[120px]"
+        style="background: radial-gradient(circle, var(--aura-2) 0%, transparent 70%);"
+      ></div>
+      <div
+        id="orb3"
+        class="aura-orb absolute bottom-[-140px] left-[32%] h-[540px] w-[540px] rounded-full blur-[120px]"
+        style="background: radial-gradient(circle, var(--aura-3) 0%, transparent 70%);"
+      ></div>
+    </div>
+
+    <!-- 三段式客户端主框架 -->
+    <div class="flex h-screen w-screen overflow-hidden">
+      <!-- 移动端遮罩 -->
+      <div
+        id="sidebarBackdrop"
+        class="fixed inset-0 z-30 hidden bg-black/50 backdrop-blur-sm md:hidden"
+      ></div>
+
+      <!-- 左侧固定窄侧边栏（真毛玻璃） -->
+      <aside
+        id="clientSidebar"
+        class="glass-sidebar fixed inset-y-0 left-0 z-40 flex w-[228px] shrink-0 -translate-x-full flex-col pb-28 transition-transform duration-200 md:static md:translate-x-0"
+      >
+        <!-- 品牌区 -->
+        <div class="flex items-center justify-between px-4 pb-4 pt-5">
+          <div class="flex items-center gap-2.5">
+            <div
+              class="accent-btn flex h-8 w-8 items-center justify-center rounded-xl text-white transition-all"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="2.5" />
+              </svg>
+            </div>
+            <div>
+              <div class="text-sm font-bold tracking-tight">EchoArchive</div>
+              <div class="text-[10px] tracking-wider text-slate-500 dark:text-slate-400">
+                GLASS MUSIC CLIENT
+              </div>
+            </div>
+          </div>
+          <button
+            id="closeSidebarMobileBtn"
+            type="button"
+            class="rounded-lg p-1 text-slate-400 hover:bg-black/10 dark:hover:bg-white/10 md:hidden"
+            aria-label="关闭侧边栏"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- 主导航与歌单快捷入口 -->
+        <div class="flex-1 space-y-6 overflow-y-auto px-3 py-2">
+          <div>
+            <div class="mb-2 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              音乐空间
+            </div>
+            <nav class="space-y-1" id="sidebarNav">
+              <button
+                data-tab="ai-dj"
+                type="button"
+                class="sidebar-nav-btn group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition"
+              >
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z" />
+                  <path d="M5 18l.9 2.1L8 21l-2.1.9L5 24l-.9-2.1L2 21l2.1-.9z" />
+                </svg>
+                <span>发现 / AI 点歌</span>
+              </button>
+              <button
+                data-tab="library"
+                type="button"
+                class="sidebar-nav-btn group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition"
+              >
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+                <span>本地曲库</span>
+              </button>
+              <button
+                data-tab="stats"
+                type="button"
+                class="sidebar-nav-btn group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition"
+              >
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 3v18h18" />
+                  <path d="M7 14l4-4 4 3 5-6" />
+                </svg>
+                <span>数据统计</span>
+              </button>
+            </nav>
+          </div>
+
+          <div>
+            <div class="mb-2 flex items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <span>创建的歌单</span>
+              <span class="rounded bg-black/10 px-1.5 py-0.5 text-[10px] dark:bg-white/10">5</span>
+            </div>
+            <div id="playlistShortcuts" class="space-y-1"></div>
+          </div>
+        </div>
+
+        <!-- 侧栏底部：外观与氛围控制台（深浅切换 + 5种随歌/主题风格切换） -->
+        <div class="mx-3 space-y-2.5 rounded-2xl border border-black/10 bg-black/5 p-3 dark:border-white/10 dark:bg-white/5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">外观材质</span>
+            <div class="inline-flex rounded-lg bg-black/10 p-0.5 text-[11px] dark:bg-black/30">
+              <button id="themeDarkBtn" type="button" class="rounded-md px-2 py-0.5 font-medium transition">
+                深色
+              </button>
+              <button id="themeLightBtn" type="button" class="rounded-md px-2 py-0.5 font-medium transition">
+                浅色
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>氛围主题</span>
+              <span id="stylePresetLabel" class="font-medium text-slate-700 dark:text-slate-200">随歌流转</span>
+            </div>
+            <div id="stylePresetRow" class="grid grid-cols-5 gap-1.5"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右侧滚动主内容区（底部预留 pb-32 防止悬浮播放器遮挡） -->
+      <div class="relative flex-1 overflow-y-auto">
+        <!-- 移动端顶部栏 -->
+        <div class="sticky top-0 z-20 flex items-center justify-between border-b border-black/5 bg-white/60 px-4 py-2.5 backdrop-blur-xl dark:border-white/10 dark:bg-[#10121a]/60 md:hidden">
+          <button
+            id="openSidebarMobileBtn"
+            type="button"
+            class="flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 12h18M3 6h18M3 18h18" />
+            </svg>
+            <span>菜单</span>
+          </button>
+          <span class="text-xs font-semibold">EchoArchive</span>
+          <span class="w-10"></span>
+        </div>
+
+        <main class="relative mx-auto max-w-6xl px-5 pb-32 pt-6 sm:px-8 sm:pt-8">
+          <!-- ==================== 视图 1：本地曲库 ==================== -->
+          <section id="view-library" class="space-y-6">
+            <!-- 歌单 / 曲库头图区 -->
+            <div class="glass-panel flex flex-col gap-5 rounded-3xl p-5 sm:flex-row sm:items-end sm:p-6">
+              <div
+                id="heroCoverArt"
+                class="relative flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#ec4141] via-rose-600 to-indigo-700 shadow-2xl ring-1 ring-white/25 sm:h-44 sm:w-44"
+              >
+                <div class="absolute inset-0 bg-[radial-gradient(circle_at_28%_22%,rgba(255,255,255,0.34),transparent_55%)]"></div>
+                <div class="flex h-20 w-20 items-center justify-center rounded-full border border-white/30 bg-black/25 backdrop-blur-md">
+                  <svg class="h-9 w-9 text-white/95" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M9 18V5l12-2v13" />
+                    <circle cx="6" cy="18" r="3" />
+                    <circle cx="18" cy="16" r="3" />
+                  </svg>
+                </div>
+              </div>
+
+              <div class="min-w-0 flex-1 space-y-3">
+                <div class="accent-soft-bg accent-text inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide">
+                  <span>LOCAL ARCHIVE</span>
+                  <span>·</span>
+                  <span id="heroPlaylistBadge">全部归档</span>
+                </div>
+                <h1 id="heroPlaylistTitle" class="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                  我的本地曲库
+                </h1>
+                <p id="heroPlaylistDesc" class="text-xs text-slate-600 dark:text-slate-300">
+                  共 10 首归档曲目 · 已复核 6 首歌词 · 累计播放 369 次
+                </p>
+
+                <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    id="playAllHeroBtn"
+                    type="button"
+                    class="accent-btn inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold text-white transition active:scale-95 disabled:opacity-40"
+                  >
+                    <svg class="h-3.5 w-3.5 fill-current" viewBox="0 0 24 24">
+                      <path d="M6 4l15 8-15 8z" />
+                    </svg>
+                    <span>播放全部</span>
+                  </button>
+                  <button
+                    id="addAllFilteredBtn"
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-white/50 px-4 py-2 text-xs font-medium text-slate-800 backdrop-blur-md transition hover:bg-white/80 dark:border-white/15 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/20 disabled:opacity-40"
+                  >
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    <span>全部加入队列 (<span id="filteredCountLabel">10</span>)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 视图切换栏 + 搜索 + 严格/模糊开关 + 语种胶囊 -->
+            <div class="glass-panel space-y-3 rounded-2xl p-3.5">
+              <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div class="inline-flex w-fit items-center rounded-xl bg-black/5 p-1 dark:bg-black/30" id="libraryModeTabs">
+                  <button data-view="list" type="button" class="lib-mode-btn rounded-lg px-3 py-1.5 text-xs font-medium transition">
+                    歌曲列表
+                  </button>
+                  <button data-view="album" type="button" class="lib-mode-btn rounded-lg px-3 py-1.5 text-xs font-medium transition">
+                    按专辑查看
+                  </button>
+                  <button data-view="artist" type="button" class="lib-mode-btn rounded-lg px-3 py-1.5 text-xs font-medium transition">
+                    按歌手查看
+                  </button>
+                </div>
+
+                <div class="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
+                  <div class="relative min-w-[210px] flex-1 lg:max-w-xs">
+                    <svg class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="11" cy="11" r="8" />
+                      <path d="m21 21-4.3-4.3" />
+                    </svg>
+                    <input
+                      id="searchInput"
+                      type="text"
+                      placeholder="搜索歌名 / 歌手 / 专辑 / 标签..."
+                      class="w-full rounded-full border border-black/10 bg-white/70 py-1.5 pl-8 pr-3.5 text-xs outline-none transition focus:border-slate-400 dark:border-white/10 dark:bg-black/25 dark:placeholder:text-slate-500 dark:focus:border-white/30"
+                    />
+                  </div>
+                  <button
+                    id="searchModeBtn"
+                    type="button"
+                    class="rounded-full border border-black/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white/90 dark:border-white/10 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+                  >
+                    匹配：模糊包含
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-black/5 pt-2.5 text-[11px] dark:border-white/10">
+                <div id="languageFilterRow" class="flex flex-wrap items-center gap-1.5"></div>
+                <div id="moodFilterRow" class="flex flex-wrap items-center gap-1.5"></div>
+              </div>
+            </div>
+
+            <!-- 曲库主体渲染区 -->
+            <div id="libraryBodyContainer"></div>
+
+            <!-- 空状态 -->
+            <div
+              id="emptyState"
+              class="glass-panel hidden flex-col items-center justify-center rounded-2xl py-16 text-center"
+            >
+              <p class="text-sm font-medium text-slate-600 dark:text-slate-300">
+                当前筛选或搜索条件下没有找到匹配曲目
+              </p>
+              <button
+                id="resetFiltersBtn"
+                type="button"
+                class="accent-btn mt-3 rounded-full px-4 py-1.5 text-xs font-semibold text-white"
+              >
+                一键重置筛选条件
+              </button>
+            </div>
+          </section>
+
+          <!-- ==================== 视图 2：发现 / AI 智能点歌台 ==================== -->
+          <section id="view-ai-dj" class="hidden space-y-6">
+            <div class="glass-panel relative overflow-hidden rounded-3xl p-6 sm:p-8">
+              <div class="accent-soft-bg accent-text mb-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold">
+                <span>AI SCENE DJ · 智能场景漫游</span>
+              </div>
+              <h2 class="text-2xl font-extrabold tracking-tight">告诉我此刻的场景与心情</h2>
+              <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                提取语种与情绪权重特征，智能编排专属歌单并一键推入底部播放器（支持外置大模型接口 + 本地权重引擎无缝降级）。
+              </p>
+
+              <div id="presetScenesRow" class="mt-5 flex flex-wrap gap-2"></div>
+
+              <div class="mt-4 flex flex-col gap-3 sm:flex-row">
+                <input
+                  id="aiPromptInput"
+                  type="text"
+                  value="深夜下雨了，想听适合专注写代码的日语或纯音乐"
+                  placeholder="例如：下雨天坐在窗边写作业，想要舒缓一点的纯音乐..."
+                  class="flex-1 rounded-full border border-black/10 bg-white/75 px-4 py-2.5 text-sm outline-none dark:border-white/10 dark:bg-black/25"
+                />
+                <button
+                  id="aiGenerateBtn"
+                  type="button"
+                  class="accent-btn rounded-full px-6 py-2.5 text-sm font-semibold text-white transition"
+                >
+                  生成场景歌单
+                </button>
+              </div>
+            </div>
+
+            <div id="aiResultPanel" class="glass-panel hidden space-y-4 rounded-2xl p-5">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="space-y-1.5">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="accent-btn rounded-md px-2 py-0.5 text-[10px] font-semibold text-white">
+                      意图特征提取
+                    </span>
+                    <div id="aiExtractedTags" class="flex flex-wrap gap-1.5"></div>
+                  </div>
+                  <p id="aiReasonText" class="text-xs text-slate-600 dark:text-slate-300"></p>
+                </div>
+                <button
+                  id="aiPushQueueBtn"
+                  type="button"
+                  class="accent-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white"
+                >
+                  ▶ 一键推入播放器
+                </button>
+              </div>
+              <div id="aiResultList" class="space-y-0.5"></div>
+            </div>
+          </section>
+
+          <!-- ==================== 视图 3：数据统计看板 ==================== -->
+          <section id="view-stats" class="hidden space-y-6">
+            <div>
+              <h2 class="text-2xl font-extrabold tracking-tight">曲库归档洞察</h2>
+              <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                实时汇总个人本地曲库的播放热度 Top 5、歌词复核进度与语种分布（与播放器和复核弹窗双向联动）。
+              </p>
+            </div>
+            <div id="statsKpiGrid" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"></div>
+            <div class="grid gap-6 lg:grid-cols-2">
+              <div class="glass-panel rounded-2xl p-6">
+                <h3 class="mb-4 text-sm font-bold">播放次数 Top 5</h3>
+                <div id="topFiveBars" class="space-y-3.5"></div>
+              </div>
+              <div class="glass-panel rounded-2xl p-6">
+                <h3 class="mb-4 text-sm font-bold">语种归档分布</h3>
+                <div id="distributionBars" class="space-y-3.5"></div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- 歌词时间轴预览与在线复核弹窗 -->
+    <div
+      id="lyricsModal"
+      class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4 backdrop-blur-md"
+    >
+      <div class="glass-modal flex max-h-[84vh] w-full max-w-2xl flex-col rounded-3xl">
+        <div class="flex items-center justify-between border-b border-black/10 px-5 py-4 dark:border-white/10">
+          <div>
+            <h3 id="modalSongTitle" class="text-base font-bold"></h3>
+            <p id="modalSongMeta" class="text-xs text-slate-500 dark:text-slate-400"></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              id="modalModeToggleBtn"
+              type="button"
+              class="rounded-full border border-black/10 bg-white/60 px-3.5 py-1.5 text-xs font-medium hover:bg-white/90 dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/15"
+            >
+              编辑复核
+            </button>
+            <button
+              id="modalCloseBtn"
+              type="button"
+              class="rounded-full p-1.5 text-slate-500 hover:bg-black/10 dark:text-slate-300 dark:hover:bg-white/10"
+              aria-label="关闭歌词弹窗"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-5">
+          <ul id="modalLrcPreviewList" class="space-y-1.5"></ul>
+
+          <div id="modalLrcEditBox" class="hidden space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <button
+                  id="shiftBackBtn"
+                  type="button"
+                  class="rounded-full border border-black/10 bg-white/60 px-3 py-1.5 text-xs font-medium hover:bg-white/90 dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/15"
+                >
+                  整体提前 -0.5s
+                </button>
+                <button
+                  id="shiftForwardBtn"
+                  type="button"
+                  class="rounded-full border border-black/10 bg-white/60 px-3 py-1.5 text-xs font-medium hover:bg-white/90 dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/15"
+                >
+                  整体延后 +0.5s
+                </button>
+              </div>
+              <button
+                id="saveLyricsBtn"
+                type="button"
+                class="rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+              >
+                保存复核结果
+              </button>
+            </div>
+            <p
+              id="modalErrorBox"
+              class="hidden rounded-xl bg-rose-500/15 px-3 py-2 text-xs text-rose-500"
+            ></p>
+            <textarea
+              id="modalLrcTextarea"
+              rows="9"
+              class="w-full rounded-xl border border-black/10 bg-white/70 p-3 font-mono text-xs leading-relaxed outline-none dark:border-white/10 dark:bg-black/30"
+            ></textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 播放队列抽屉 -->
+    <div
+      id="queueDrawer"
+      class="glass-modal fixed bottom-[96px] right-4 z-40 hidden w-80 max-w-[calc(100vw-2rem)] rounded-2xl p-4"
+    >
+      <div class="mb-3 flex items-center justify-between">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          当前播放队列 (<span id="drawerQueueCount">0</span>)
+        </h3>
+        <div class="flex items-center gap-2">
+          <button id="clearQueueBtn" type="button" class="accent-text text-xs font-medium hover:underline">
+            清空
+          </button>
+          <button
+            id="closeDrawerBtn"
+            type="button"
+            class="rounded-lg p-1 text-slate-400 hover:bg-black/10 dark:hover:bg-white/10"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <ul id="queueDrawerList" class="max-h-64 space-y-1 overflow-y-auto pr-1"></ul>
+    </div>
+
+    <!-- 底部悬浮毛玻璃播放器 Dock（真正半透明模糊折射下方滚动内容） -->
+    <footer class="glass-player fixed bottom-3 left-3 right-3 z-40 h-[80px] rounded-2xl px-4 sm:px-6">
+      <div class="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4">
+        <!-- 左侧：封面 + 歌名 + 歌手 + 动态声波 -->
+        <div class="flex min-w-0 items-center gap-3 sm:w-64">
+          <div
+            id="playerCover"
+            class="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-indigo-500 to-rose-500 text-white shadow-lg"
+          >
+            <span class="text-sm font-bold">♪</span>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span id="playerTitle" class="truncate text-sm font-semibold">未选择曲目</span>
+              <span id="playerWaveInline" class="hidden h-3 items-end gap-[2px]">
+                <span class="eq-1 h-3 w-[2px] rounded-full" style="background: var(--accent);"></span>
+                <span class="eq-2 h-3 w-[2px] rounded-full" style="background: var(--accent);"></span>
+                <span class="eq-3 h-3 w-[2px] rounded-full" style="background: var(--accent);"></span>
+              </span>
+            </div>
+            <div id="playerArtist" class="truncate text-xs text-slate-500 dark:text-slate-400">
+              等待播放
+            </div>
+          </div>
+        </div>
+
+        <!-- 中间：大圆形播放键 + 上/下一首 + 纤细分层进度条 -->
+        <div class="flex flex-1 flex-col items-center gap-1.5">
+          <div class="flex items-center gap-4">
+            <button
+              id="prevBtn"
+              type="button"
+              title="上一首"
+              class="rounded-full p-1.5 text-slate-700 transition hover:bg-black/10 dark:text-slate-200 dark:hover:bg-white/10"
+            >
+              <svg class="h-4 w-4 fill-current" viewBox="0 0 24 24">
+                <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
+              </svg>
+            </button>
+            <button
+              id="playPauseBtn"
+              type="button"
+              title="播放 / 暂停"
+              class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 text-white shadow-lg transition hover:scale-105 dark:bg-white dark:text-slate-900"
+            >
+              <span id="playPauseIcon"></span>
+            </button>
+            <button
+              id="nextBtn"
+              type="button"
+              title="下一首"
+              class="rounded-full p-1.5 text-slate-700 transition hover:bg-black/10 dark:text-slate-200 dark:hover:bg-white/10"
+            >
+              <svg class="h-4 w-4 fill-current" viewBox="0 0 24 24">
+                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="flex w-full max-w-lg items-center gap-2.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+            <span id="currentTimeLabel" class="w-9 text-right">00:00</span>
+            <div class="group relative flex h-4 flex-1 items-center">
+              <div
+                class="relative h-1 w-full overflow-hidden rounded-full transition-all group-hover:h-1.5"
+                style="background: var(--track-bg);"
+              >
+                <div
+                  id="progressFill"
+                  class="h-full rounded-full"
+                  style="width: 0%; background: var(--accent);"
+                ></div>
+              </div>
+              <div
+                id="progressThumb"
+                class="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow ring-2 ring-black/10 transition-transform group-hover:scale-110"
+                style="left: 0%;"
+              ></div>
+              <input
+                id="progressSlider"
+                type="range"
+                min="0"
+                max="12"
+                step="0.1"
+                value="0"
+                class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </div>
+            <span id="durationLabel" class="w-9">00:12</span>
+          </div>
+        </div>
+
+        <!-- 右侧：词 + 纤细音量条 + 队列抽屉 -->
+        <div class="flex items-center justify-end gap-2.5 sm:w-64">
+          <button
+            id="playerLyricsBtn"
+            type="button"
+            title="歌词预览与在线复核"
+            class="flex h-7 w-7 items-center justify-center rounded-lg border border-black/15 text-xs font-semibold text-slate-700 transition hover:bg-black/5 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10"
+          >
+            词
+          </button>
+
+          <div class="hidden items-center gap-2 sm:flex">
+            <svg class="h-4 w-4 text-slate-500 dark:text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            </svg>
+            <div class="group relative flex h-4 w-20 items-center">
+              <div
+                class="relative h-1 w-full overflow-hidden rounded-full transition-all group-hover:h-1.5"
+                style="background: var(--track-bg);"
+              >
+                <div
+                  id="volumeFill"
+                  class="h-full rounded-full"
+                  style="width: 70%; background: var(--accent);"
+                ></div>
+              </div>
+              <div
+                id="volumeThumb"
+                class="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow ring-1 ring-black/15"
+                style="left: 70%;"
+              ></div>
+              <input
+                id="volumeSlider"
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value="0.7"
+                class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </div>
+          </div>
+
+          <button
+            id="toggleDrawerBtn"
+            type="button"
+            title="播放队列"
+            class="flex items-center gap-1.5 rounded-lg border border-black/15 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-black/5 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="8" y1="6" x2="21" y2="6" />
+              <line x1="8" y1="12" x2="21" y2="12" />
+              <line x1="8" y1="18" x2="21" y2="18" />
+              <line x1="3" y1="6" x2="3.01" y2="6" />
+              <line x1="3" y1="12" x2="3.01" y2="12" />
+              <line x1="3" y1="18" x2="3.01" y2="18" />
+            </svg>
+            <span id="footerQueueCount">0</span>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Toast 通知容器 -->
+    <div id="toastContainer" class="fixed right-4 top-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"></div>
+
+    <script>
+      const INITIAL_SONGS = [
+        {
+          id: 'song-01',
+          title: '夏夜微风与便利店',
+          artist: '林屿汐',
+          album: '城市深夜电台 Vol.1',
+          year: 2024,
+          language: '国语',
+          moods: ['治愈', '深夜', '雨天'],
+          durationSec: 12,
+          coverGradient: 'from-indigo-500 via-purple-500 to-pink-500',
+          aura: { accent: '#a855f7', c1: 'rgba(168,85,247,0.44)', c2: 'rgba(236,72,153,0.34)', c3: 'rgba(99,102,241,0.36)' },
+          lyricsStatus: 'reviewed',
+          playCount: 42,
+          freq: 261.63,
+          lrcRaw: '[00:00.00]夏夜微风吹过街角的便利店\n[00:02.40]玻璃门叮咚响起温柔的和弦\n[00:04.80]冰镇汽水冒着细碎的气泡\n[00:07.20]把白天的疲惫轻轻地融化掉\n[00:09.60]耳机里的旋律陪我走到明天',
+        },
+        {
+          id: 'song-02',
+          title: '星屑のコーディング (星屑编程夜)',
+          artist: 'Aoi Haruka',
+          album: 'Midnight Commit',
+          year: 2025,
+          language: '日语',
+          moods: ['专注', '深夜'],
+          durationSec: 12,
+          coverGradient: 'from-cyan-500 via-sky-500 to-indigo-600',
+          aura: { accent: '#38bdf8', c1: 'rgba(56,189,248,0.42)', c2: 'rgba(99,102,241,0.36)', c3: 'rgba(14,165,233,0.30)' },
+          lyricsStatus: 'unreviewed',
+          playCount: 36,
+          freq: 293.66,
+          lrcRaw: '[00:00.00]真夜中の画面に光るカーソル\n[00:02.50]静かな雨音がリズムを刻む\n[00:05.00]星屑みたいに散らばるロジックを\n[00:07.50]ひとつずつ繋いで夜明けを待つ\n[00:10.00]最後のテストが緑に変わるまで',
+        },
+        {
+          id: 'song-03',
+          title: 'Paper Plane in April',
+          artist: 'Owen & The Tape',
+          album: 'Sunlit Desk',
+          year: 2023,
+          language: '英语',
+          moods: ['轻快', '治愈'],
+          durationSec: 12,
+          coverGradient: 'from-amber-400 via-orange-500 to-rose-500',
+          aura: { accent: '#f97316', c1: 'rgba(249,115,22,0.42)', c2: 'rgba(244,63,94,0.34)', c3: 'rgba(245,158,11,0.30)' },
+          lyricsStatus: 'reviewed',
+          playCount: 58,
+          freq: 329.63,
+          lrcRaw: '[00:00.00]Fold a paper plane out of old sheet music\n[00:02.40]Catch the morning breeze by the open window\n[00:04.90]Coffee steam is rising like a little cloud\n[00:07.30]Everything feels lighter when the sky is blue\n[00:09.70]Let the melody carry us through April',
+        },
+        {
+          id: 'song-04',
+          title: '雨季的玻璃窗',
+          artist: '陈星河',
+          album: '潮汐备忘录',
+          year: 2022,
+          language: '国语',
+          moods: ['雨天', '怀旧', '深夜'],
+          durationSec: 12,
+          coverGradient: 'from-slate-600 via-blue-600 to-teal-500',
+          aura: { accent: '#2dd4bf', c1: 'rgba(37,99,235,0.42)', c2: 'rgba(20,184,166,0.34)', c3: 'rgba(100,116,139,0.34)' },
+          lyricsStatus: 'unreviewed',
+          playCount: 27,
+          freq: 349.23,
+          lrcRaw: '[00:00.50]雨点敲打老旧的玻璃窗\n[00:02.80]霓虹倒映在水洼里轻轻晃\n[00:05.30]翻开旧相册泛黄的那几张\n[00:07.80]原来我们曾把青春唱得那么响\n[00:10.10]等雨停之后再继续前往',
+        },
+        {
+          id: 'song-05',
+          title: '霓虹电车疾走',
+          artist: 'Kurogane Beat',
+          album: 'Overdrive 2099',
+          year: 2025,
+          language: '日语',
+          moods: ['燃系', '轻快'],
+          durationSec: 12,
+          coverGradient: 'from-fuchsia-600 via-rose-500 to-amber-500',
+          aura: { accent: '#ec4141', c1: 'rgba(236,65,65,0.44)', c2: 'rgba(217,70,239,0.36)', c3: 'rgba(245,158,11,0.28)' },
+          lyricsStatus: 'reviewed',
+          playCount: 49,
+          freq: 392.0,
+          lrcRaw: '[00:00.00]走り出した電車のベルが鳴る\n[00:02.20]ネオンのトンネルを駆け抜けて\n[00:04.50]迷いなんて風と一緒に吹き飛ばせ\n[00:07.00]高鳴るビートが背中を押すよ\n[00:09.50]光る地平線へ今すぐ飛び出そう',
+        },
+        {
+          id: 'song-06',
+          title: '维港晚风慢半拍',
+          artist: '梁知遥',
+          album: '天星小轮的黄昏',
+          year: 2021,
+          language: '粤语',
+          moods: ['怀旧', '治愈', '深夜'],
+          durationSec: 12,
+          coverGradient: 'from-emerald-500 via-teal-500 to-cyan-600',
+          aura: { accent: '#10b981', c1: 'rgba(16,185,129,0.42)', c2: 'rgba(6,182,212,0.34)', c3: 'rgba(20,184,166,0.32)' },
+          lyricsStatus: 'reviewed',
+          playCount: 31,
+          freq: 220.0,
+          lrcRaw: '[00:00.00]渡海小輪慢慢靠岸邊\n[00:02.40]晚風吹散煩惱嘅碎片\n[00:04.90]對岸燈火映照喺海面\n[00:07.40]將今日嘅故事輕輕收進唱片\n[00:09.80]聽一首老歌陪夜色沉澱',
+        },
+        {
+          id: 'song-07',
+          title: 'Raindrop Lo-Fi Study',
+          artist: 'Nora Synth',
+          album: 'Zero Distraction',
+          year: 2024,
+          language: '纯音乐',
+          moods: ['专注', '雨天', '治愈'],
+          durationSec: 12,
+          coverGradient: 'from-teal-600 via-emerald-500 to-lime-500',
+          aura: { accent: '#22c55e', c1: 'rgba(13,148,136,0.44)', c2: 'rgba(34,197,94,0.32)', c3: 'rgba(132,204,22,0.24)' },
+          lyricsStatus: 'reviewed',
+          playCount: 64,
+          freq: 246.94,
+          lrcRaw: '[00:00.00]♪ [Pure Instrumental · 432Hz Ambient Intro]\n[00:03.00]♪ [Soft Electric Piano & Rain Texture]\n[00:06.00]♪ [Lo-Fi Groove · Deep Focus Mode]\n[00:09.00]♪ [Gentle Fade Out · Keep Breathing]',
+        },
+        {
+          id: 'song-08',
+          title: 'Midnight Campus Walk',
+          artist: 'Chloe Park',
+          album: 'Dormitory Rooftop',
+          year: 2024,
+          language: '英语',
+          moods: ['深夜', '怀旧', '治愈'],
+          durationSec: 12,
+          coverGradient: 'from-violet-600 via-indigo-600 to-blue-500',
+          aura: { accent: '#818cf8', c1: 'rgba(124,58,237,0.44)', c2: 'rgba(59,130,246,0.34)', c3: 'rgba(79,70,229,0.34)' },
+          lyricsStatus: 'unreviewed',
+          playCount: 19,
+          freq: 261.63,
+          lrcRaw: '[00:00.00]Streetlights hum along the quiet library path\n[00:02.50]Footsteps echo softly after midnight class\n[00:05.00]Vending machine glowing in the misty dark\n[00:07.50]Sharing half a song beneath the autumn stars\n[00:10.00]Tomorrow can wait until the morning starts',
+        },
+        {
+          id: 'song-09',
+          title: '晴空跃动坐标',
+          artist: '苏白露',
+          album: '白日梦指南',
+          year: 2025,
+          language: '国语',
+          moods: ['轻快', '燃系', '治愈'],
+          durationSec: 12,
+          coverGradient: 'from-sky-400 via-blue-500 to-indigo-500',
+          aura: { accent: '#0ea5e9', c1: 'rgba(56,189,248,0.44)', c2: 'rgba(59,130,246,0.34)', c3: 'rgba(99,102,241,0.30)' },
+          lyricsStatus: 'reviewed',
+          playCount: 38,
+          freq: 293.66,
+          lrcRaw: '[00:00.00]把闹钟调成喜欢的那一段副歌\n[00:02.40]推开窗户迎接阳光落满书桌\n[00:04.80]草稿纸上画满天马行空的坐标\n[00:07.20]哪怕偶尔迷路也要大声歌唱\n[00:09.60]下一站风景一定比想象更亮',
+        },
+        {
+          id: 'song-10',
+          title: '信号丢失的旧磁带 (坏轨兜底演示)',
+          artist: 'Archive Bot',
+          album: 'Fault Tolerance Demo',
+          year: 2020,
+          language: '纯音乐',
+          moods: ['怀旧', '深夜'],
+          durationSec: 12,
+          coverGradient: 'from-rose-600 via-red-500 to-orange-500',
+          aura: { accent: '#f43f5e', c1: 'rgba(244,63,94,0.42)', c2: 'rgba(249,115,22,0.32)', c3: 'rgba(225,29,72,0.32)' },
+          lyricsStatus: 'unreviewed',
+          playCount: 5,
+          isDemoBrokenAudio: true,
+          lrcRaw: '[00:00.00]♪ [损坏音轨演示样本]\n[00:03.00]♪ [点击播放将触发异常拦截]\n[00:06.00]♪ [系统弹出警告并自动跳过至下一首]',
+        },
+      ];
+
+      const STYLE_PRESETS = [
+        {
+          id: 'auto',
+          label: '随歌流转',
+          dotClass: 'bg-gradient-to-tr from-[#ec4141] via-indigo-500 to-cyan-400',
+          aura: null,
+        },
+        {
+          id: 'crimson',
+          label: '网易红曜',
+          dotClass: 'bg-[#ec4141]',
+          aura: { accent: '#ec4141', c1: 'rgba(236,65,65,0.42)', c2: 'rgba(139,92,246,0.32)', c3: 'rgba(244,63,94,0.28)' },
+        },
+        {
+          id: 'aurora',
+          label: '极光冰蓝',
+          dotClass: 'bg-sky-400',
+          aura: { accent: '#38bdf8', c1: 'rgba(56,189,248,0.42)', c2: 'rgba(99,102,241,0.36)', c3: 'rgba(45,212,191,0.28)' },
+        },
+        {
+          id: 'emerald',
+          label: '声浪翡翠',
+          dotClass: 'bg-emerald-500',
+          aura: { accent: '#10b981', c1: 'rgba(16,185,129,0.42)', c2: 'rgba(6,182,212,0.32)', c3: 'rgba(52,211,153,0.26)' },
+        },
+        {
+          id: 'amber',
+          label: '落日黑胶',
+          dotClass: 'bg-amber-500',
+          aura: { accent: '#f59e0b', c1: 'rgba(245,158,11,0.40)', c2: 'rgba(244,63,94,0.32)', c3: 'rgba(217,119,6,0.28)' },
+        },
+      ];
+
+      const PLAYLIST_SHORTCUTS = [
+        {
+          id: 'all',
+          name: '全部本地归档',
+          badge: '全部归档',
+          gradient: 'from-[#ec4141] via-rose-600 to-indigo-700',
+          moods: [],
+          status: 'all',
+        },
+        {
+          id: 'late-focus',
+          name: '深夜写代码 · 专注',
+          badge: '场景歌单',
+          gradient: 'from-cyan-600 via-blue-700 to-indigo-900',
+          moods: ['深夜', '专注'],
+          status: 'all',
+        },
+        {
+          id: 'rainy-heal',
+          name: '雨天治愈收藏',
+          badge: '心情精选',
+          gradient: 'from-teal-500 via-emerald-600 to-slate-800',
+          moods: ['雨天', '治愈'],
+          status: 'all',
+        },
+        {
+          id: 'unreviewed',
+          name: '待校对歌词本',
+          badge: '待复核队列',
+          gradient: 'from-amber-500 via-orange-600 to-rose-700',
+          moods: [],
+          status: 'unreviewed',
+        },
+        {
+          id: 'reviewed',
+          name: '已复核精选集',
+          badge: '校对完成',
+          gradient: 'from-emerald-500 via-teal-600 to-cyan-700',
+          moods: [],
+          status: 'reviewed',
+        },
+      ];
+
+      const LANGUAGES = ['国语', '日语', '英语', '粤语', '纯音乐'];
+      const MOODS = ['治愈', '深夜', '专注', '轻快', '燃系', '怀旧', '雨天'];
+      const PRESETS = [
+        { label: '深夜雨天写代码', prompt: '深夜下雨了，想听适合专注写代码的日语或纯音乐' },
+        { label: '晴天元气通勤', prompt: '早上阳光很好，来点轻快治愈的英文或国语歌' },
+        { label: '宿舍夜聊怀旧', prompt: '晚上想听点怀旧温柔的粤语或老歌' },
+        { label: '冲刺复习燃系', prompt: '赶大作业犯困了，来点燃系提神的歌' },
+      ];
+
+      const STORAGE_KEY = 'echo-archive-preview-v3';
+      let saved = {};
+      try {
+        saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      } catch {
+        saved = {};
+      }
+
+      const state = {
+        songs: saved.songs || INITIAL_SONGS,
+        queue: saved.queue || ['song-01', 'song-02', 'song-03'],
+        currentSongId: saved.currentSongId || 'song-01',
+        isPlaying: false,
+        currentTime: 0,
+        volume: typeof saved.volume === 'number' ? saved.volume : 0.7,
+        theme: saved.theme || 'dark',
+        stylePreset: saved.stylePreset || 'auto',
+        activeTab: 'library',
+        libraryViewMode: 'list',
+        activeShortcutId: 'all',
+        searchQuery: '',
+        searchMode: 'fuzzy',
+        selectedLanguages: [],
+        selectedMoods: [],
+        statusFilter: 'all',
+        modalSongId: null,
+        modalEditMode: false,
+        drawerOpen: false,
+        isDragging: false,
+        dragPreviewTime: 0,
+        aiPlaylistIds: [],
+      };
+
+      function persistState() {
+        try {
+          localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+              songs: state.songs,
+              queue: state.queue,
+              currentSongId: state.currentSongId,
+              volume: state.volume,
+              theme: state.theme,
+              stylePreset: state.stylePreset,
+            }),
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      function hexToRgba(hex, alpha) {
+        const clean = hex.replace('#', '');
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+
+      function applyThemeAndStyle() {
+        document.documentElement.classList.toggle('dark', state.theme === 'dark');
+
+        const darkBtn = document.getElementById('themeDarkBtn');
+        const lightBtn = document.getElementById('themeLightBtn');
+        darkBtn.className = `rounded-md px-2 py-0.5 font-medium transition ${
+          state.theme === 'dark'
+            ? 'bg-white text-slate-900 shadow-sm'
+            : 'text-slate-600 hover:text-slate-900'
+        }`;
+        lightBtn.className = `rounded-md px-2 py-0.5 font-medium transition ${
+          state.theme === 'light'
+            ? 'bg-slate-900 text-white shadow-sm'
+            : 'text-slate-300 hover:text-white'
+        }`;
+
+        const preset = STYLE_PRESETS.find((p) => p.id === state.stylePreset) || STYLE_PRESETS[0];
+        const currentSong = getSong(state.currentSongId);
+        const aura =
+          preset.id === 'auto'
+            ? (currentSong && currentSong.aura) || STYLE_PRESETS[1].aura
+            : preset.aura;
+
+        const rootStyle = document.documentElement.style;
+        rootStyle.setProperty('--accent', aura.accent);
+        rootStyle.setProperty('--accent-soft', hexToRgba(aura.accent, 0.16));
+        rootStyle.setProperty('--accent-glow', hexToRgba(aura.accent, 0.34));
+        rootStyle.setProperty('--aura-1', aura.c1);
+        rootStyle.setProperty('--aura-2', aura.c2);
+        rootStyle.setProperty('--aura-3', aura.c3);
+
+        document.getElementById('stylePresetLabel').textContent = preset.label;
+        const presetRow = document.getElementById('stylePresetRow');
+        presetRow.innerHTML = '';
+        STYLE_PRESETS.forEach((p) => {
+          const active = p.id === state.stylePreset;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.title = p.label;
+          btn.className = `flex h-6 items-center justify-center rounded-lg border transition ${
+            active
+              ? 'border-slate-900 bg-white/80 scale-105 dark:border-white dark:bg-white/20'
+              : 'border-transparent bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/15'
+          }`;
+          btn.innerHTML = `<span class="h-3.5 w-3.5 rounded-full ${p.dotClass} shadow-sm"></span>`;
+          btn.onclick = () => {
+            state.stylePreset = p.id;
+            persistState();
+            applyThemeAndStyle();
+            renderSidebarAndTabs();
+            renderLibrary();
+            renderPlayer();
+          };
+          presetRow.appendChild(btn);
+        });
+      }
+
+      // 轻量级 Web Audio 和弦合成器
+      let audioCtx = null;
+      let tickTimer = null;
+      let noteTimer = null;
+
+      function playGentleTone(freq) {
+        try {
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            audioCtx = new Ctx();
+          }
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq || 261.63, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(Math.max(0.01, state.volume * 0.08), now + 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 1.25);
+        } catch {
+          // ignore
+        }
+      }
+
+      function stopPlaybackLoop() {
+        clearInterval(tickTimer);
+        clearInterval(noteTimer);
+        tickTimer = null;
+        noteTimer = null;
+      }
+
+      function startPlaybackLoop() {
+        stopPlaybackLoop();
+        const song = getSong(state.currentSongId);
+        if (!song) return;
+        playGentleTone(song.freq);
+        noteTimer = setInterval(() => {
+          const s = getSong(state.currentSongId);
+          if (state.isPlaying && s && !s.isDemoBrokenAudio) {
+            playGentleTone(s.freq * (Math.random() > 0.5 ? 1.25 : 1));
+          }
+        }, 2000);
+        tickTimer = setInterval(() => {
+          if (!state.isPlaying) return;
+          const s = getSong(state.currentSongId);
+          if (!s) return;
+          state.currentTime += 0.25;
+          if (state.currentTime >= s.durationSec) {
+            nextSong();
+            return;
+          }
+          updatePlayerTimeUI();
+          if (state.modalSongId === s.id && !state.modalEditMode) {
+            renderModalLyrics();
+          }
+        }, 250);
+      }
+
+      function getSong(id) {
+        return state.songs.find((s) => s.id === id) || null;
+      }
+
+      function showToast(type, message) {
+        const styles = {
+          info: 'border-black/10 bg-white/85 text-slate-900 dark:border-white/15 dark:bg-[#1a1c28]/85 dark:text-slate-100',
+          success: 'border-emerald-500/40 bg-emerald-950/85 text-emerald-100',
+          warning: 'border-amber-500/40 bg-amber-950/85 text-amber-100',
+        };
+        const el = document.createElement('div');
+        el.className = `rounded-xl border px-3.5 py-2.5 text-xs font-medium shadow-xl backdrop-blur-2xl ${styles[type] || styles.info}`;
+        el.textContent = message;
+        document.getElementById('toastContainer').appendChild(el);
+        setTimeout(() => el.remove(), 3400);
+      }
+
+      function parseLrc(raw) {
+        const reg = /^\[(\d{1,3}):(\d{1,2})(?:\.(\d{1,3}))?\](.*)$/;
+        return raw
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .map((l) => {
+            const m = reg.exec(l);
+            if (!m) return null;
+            const sec = Number(m[2]);
+            if (sec >= 60) return null;
+            const frac = Number((m[3] || '0').padEnd(3, '0').slice(0, 3)) / 1000;
+            return { timeSec: Number((Number(m[1]) * 60 + sec + frac).toFixed(2)), text: m[4].trim() || '♪' };
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.timeSec - b.timeSec);
+      }
+
+      function formatTime(sec) {
+        const c = Math.max(0, sec || 0);
+        return `${String(Math.floor(c / 60)).padStart(2, '0')}:${String(Math.floor(c % 60)).padStart(2, '0')}`;
+      }
+
+      function formatLrcStamp(sec) {
+        const c = Math.max(0, sec || 0);
+        const mm = String(Math.floor(c / 60)).padStart(2, '0');
+        const ss = String(Math.floor(c % 60)).padStart(2, '0');
+        const cs = String(Math.min(99, Math.round((c - Math.floor(c)) * 100))).padStart(2, '0');
+        return `${mm}:${ss}.${cs}`;
+      }
+
+      function playSong(songId, failedSet = new Set()) {
+        const song = getSong(songId);
+        if (!song) return;
+        if (!state.queue.includes(songId)) state.queue.push(songId);
+
+        if (song.isDemoBrokenAudio) {
+          failedSet.add(songId);
+          showToast('warning', `《${song.title}》音频加载失败，已自动跳过至下一首`);
+          const nextValid = state.queue.find((id) => !failedSet.has(id));
+          if (!nextValid) {
+            state.isPlaying = false;
+            stopPlaybackLoop();
+            renderAll();
+            return;
+          }
+          playSong(nextValid, failedSet);
+          return;
+        }
+
+        state.currentSongId = songId;
+        state.currentTime = 0;
+        state.isPlaying = true;
+        song.playCount += 1;
+        persistState();
+        startPlaybackLoop();
+        renderAll();
+      }
+
+      function playList(songIds) {
+        const validIds = songIds.filter((id) => getSong(id));
+        if (validIds.length === 0) return;
+        state.queue = Array.from(new Set(validIds));
+        playSong(state.queue[0]);
+      }
+
+      function nextSong() {
+        if (state.queue.length === 0) return;
+        const idx = state.queue.indexOf(state.currentSongId);
+        playSong(state.queue[(idx + 1) % state.queue.length]);
+      }
+
+      function prevSong() {
+        if (state.queue.length === 0) return;
+        const idx = state.queue.indexOf(state.currentSongId);
+        playSong(state.queue[(idx - 1 + state.queue.length) % state.queue.length]);
+      }
+
+      function addSongToQueue(songId) {
+        const song = getSong(songId);
+        if (!song) return;
+        if (state.queue.includes(songId)) {
+          showToast('info', `《${song.title}》已在播放队列中`);
+          return;
+        }
+        state.queue.push(songId);
+        persistState();
+        renderPlayer();
+        showToast('success', `已将《${song.title}》加入播放队列`);
+      }
+
+      function getFilteredSongs() {
+        const q = state.searchQuery.trim().toLowerCase();
+        return state.songs.filter((song) => {
+          if (state.statusFilter !== 'all' && song.lyricsStatus !== state.statusFilter) return false;
+          if (state.selectedLanguages.length > 0 && !state.selectedLanguages.includes(song.language)) return false;
+          if (state.selectedMoods.length > 0 && !state.selectedMoods.some((m) => song.moods.includes(m))) return false;
+          if (!q) return true;
+          if (state.searchMode === 'strict') {
+            return [song.title, song.artist, song.album, song.language, ...song.moods].some(
+              (f) => f.toLowerCase() === q,
+            );
+          }
+          const haystack = `${song.title} ${song.artist} ${song.album} ${song.language} ${song.moods.join(' ')}`.toLowerCase();
+          return haystack.includes(q);
+        });
+      }
+
+      function renderSidebarAndTabs() {
+        document.querySelectorAll('.sidebar-nav-btn').forEach((btn) => {
+          const active = btn.dataset.tab === state.activeTab;
+          btn.className = `sidebar-nav-btn group relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition ${
+            active
+              ? 'accent-soft-bg font-semibold text-slate-900 dark:text-white'
+              : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
+          }`;
+          const existingBar = btn.querySelector('.active-pill');
+          if (existingBar) existingBar.remove();
+          if (active) {
+            const pill = document.createElement('span');
+            pill.className = 'active-pill absolute left-0 top-2 bottom-2 w-1 rounded-r-full';
+            pill.style.backgroundColor = 'var(--accent)';
+            btn.prepend(pill);
+          }
+        });
+
+        const shortcutsEl = document.getElementById('playlistShortcuts');
+        shortcutsEl.innerHTML = '';
+        PLAYLIST_SHORTCUTS.forEach((sc) => {
+          const active = state.activeTab === 'library' && state.activeShortcutId === sc.id;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs transition ${
+            active
+              ? 'bg-black/10 font-semibold text-slate-900 dark:bg-white/15 dark:text-white'
+              : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
+          }`;
+          btn.innerHTML = `<span class="h-4 w-4 shrink-0 rounded bg-gradient-to-br ${sc.gradient}"></span><span class="truncate">${sc.name}</span>`;
+          btn.onclick = () => {
+            state.activeTab = 'library';
+            state.activeShortcutId = sc.id;
+            state.selectedMoods = [...sc.moods];
+            state.statusFilter = sc.status;
+            closeMobileSidebar();
+            renderAll();
+          };
+          shortcutsEl.appendChild(btn);
+        });
+
+        ['library', 'ai-dj', 'stats'].forEach((t) => {
+          document.getElementById(`view-${t}`).classList.toggle('hidden', state.activeTab !== t);
+        });
+      }
+
+      function renderLibraryHeader(filtered) {
+        const sc = PLAYLIST_SHORTCUTS.find((x) => x.id === state.activeShortcutId) || PLAYLIST_SHORTCUTS[0];
+        document.getElementById('heroCoverArt').className =
+          `relative flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br ${sc.gradient} shadow-2xl ring-1 ring-white/25 sm:h-44 sm:w-44`;
+        document.getElementById('heroPlaylistBadge').textContent = sc.badge;
+        document.getElementById('heroPlaylistTitle').textContent =
+          sc.id === 'all' ? '我的本地曲库' : sc.name;
+
+        const reviewedCnt = filtered.filter((s) => s.lyricsStatus === 'reviewed').length;
+        const totalPlays = filtered.reduce((acc, s) => acc + s.playCount, 0);
+        document.getElementById('heroPlaylistDesc').textContent =
+          `当前展示 ${filtered.length} 首曲目 · 已复核 ${reviewedCnt} 首歌词 · 累计播放 ${totalPlays} 次`;
+
+        document.getElementById('filteredCountLabel').textContent = String(filtered.length);
+        document.getElementById('addAllFilteredBtn').disabled = filtered.length === 0;
+        document.getElementById('playAllHeroBtn').disabled = filtered.length === 0;
+      }
+
+      function renderLibraryToolbar() {
+        document.querySelectorAll('.lib-mode-btn').forEach((btn) => {
+          const active = btn.dataset.view === state.libraryViewMode;
+          btn.className = `lib-mode-btn rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+            active
+              ? 'bg-white text-slate-900 shadow-sm dark:bg-white/15 dark:text-white'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+          }`;
+        });
+
+        document.getElementById('searchModeBtn').textContent =
+          state.searchMode === 'fuzzy' ? '匹配：模糊包含' : '匹配：严格匹配';
+
+        const langRow = document.getElementById('languageFilterRow');
+        langRow.innerHTML = '<span class="mr-1 font-medium text-slate-500 dark:text-slate-400">语种</span>';
+        LANGUAGES.forEach((lang) => {
+          const active = state.selectedLanguages.includes(lang);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = lang;
+          btn.className = `rounded-full px-2.5 py-0.5 transition ${
+            active
+              ? 'accent-btn font-medium text-white'
+              : 'bg-black/5 text-slate-700 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15'
+          }`;
+          btn.onclick = () => {
+            state.selectedLanguages = active
+              ? state.selectedLanguages.filter((l) => l !== lang)
+              : [...state.selectedLanguages, lang];
+            renderLibrary();
+          };
+          langRow.appendChild(btn);
+        });
+
+        const moodRow = document.getElementById('moodFilterRow');
+        moodRow.innerHTML = '<span class="mr-1 font-medium text-slate-500 dark:text-slate-400">心情</span>';
+        MOODS.forEach((mood) => {
+          const active = state.selectedMoods.includes(mood);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = mood;
+          btn.className = `rounded-full px-2.5 py-0.5 transition ${
+            active
+              ? 'bg-indigo-500 font-medium text-white shadow-sm'
+              : 'bg-black/5 text-slate-700 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15'
+          }`;
+          btn.onclick = () => {
+            state.selectedMoods = active
+              ? state.selectedMoods.filter((m) => m !== mood)
+              : [...state.selectedMoods, mood];
+            renderLibrary();
+          };
+          moodRow.appendChild(btn);
+        });
+      }
+
+      function createTrackRow(song, idx) {
+        const isCurrent = song.id === state.currentSongId;
+        const row = document.createElement('div');
+        row.className = `group grid grid-cols-[36px_minmax(180px,2.2fr)_minmax(90px,1fr)_auto] items-center gap-3 rounded-xl px-3 py-2 text-xs transition md:grid-cols-[40px_minmax(220px,2.4fr)_minmax(100px,1fr)_minmax(120px,1.2fr)_120px_84px_56px_104px] ${
+          isCurrent
+            ? 'accent-soft-bg'
+            : 'hover:bg-black/5 dark:hover:bg-white/10'
+        }`;
+        row.ondblclick = () => playSong(song.id);
+
+        const indexHtml =
+          isCurrent && state.isPlaying
+            ? `<div class="flex h-3.5 items-end justify-center gap-[2px]">
+                 <span class="eq-1 h-3.5 w-[2px] rounded-full" style="background: var(--accent);"></span>
+                 <span class="eq-2 h-3.5 w-[2px] rounded-full" style="background: var(--accent);"></span>
+                 <span class="eq-3 h-3.5 w-[2px] rounded-full" style="background: var(--accent);"></span>
+               </div>`
+            : `<span class="tabular-nums ${isCurrent ? 'accent-text font-bold' : 'text-slate-400 dark:text-slate-500'}">${String(idx + 1).padStart(2, '0')}</span>`;
+
+        row.innerHTML = `
+          <div class="flex items-center justify-center">${indexHtml}</div>
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${song.coverGradient} text-[11px] font-bold text-white shadow-sm">
+              ${song.language.slice(0, 1)}
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="truncate text-[13px] font-medium ${isCurrent ? 'accent-text font-semibold' : 'text-slate-900 dark:text-slate-100'}">${song.title}</span>
+                ${song.isDemoBrokenAudio ? '<span class="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-500">坏轨</span>' : ''}
+              </div>
+              <div class="truncate text-[11px] text-slate-500 dark:text-slate-400 md:hidden">${song.artist} · ${song.album}</div>
+            </div>
+          </div>
+          <div class="hidden truncate text-slate-700 dark:text-slate-300 md:block">${song.artist}</div>
+          <div class="hidden truncate text-slate-500 dark:text-slate-400 md:block">${song.album}</div>
+          <div class="hidden items-center gap-1 md:flex">
+            ${song.moods
+              .slice(0, 2)
+              .map(
+                (m) =>
+                  `<span class="rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] text-slate-700 dark:bg-white/10 dark:text-slate-200">${m}</span>`,
+              )
+              .join('')}
+          </div>
+          <div class="hidden items-center gap-1.5 md:flex">
+            <span class="h-1.5 w-1.5 rounded-full ${song.lyricsStatus === 'reviewed' ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
+            <span class="text-[11px] ${song.lyricsStatus === 'reviewed' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}">
+              ${song.lyricsStatus === 'reviewed' ? '已复核' : '待复核'}
+            </span>
+          </div>
+          <div class="hidden tabular-nums text-slate-500 dark:text-slate-400 md:block">${formatTime(song.durationSec)}</div>
+          <div class="flex items-center justify-end gap-1 opacity-90 transition md:opacity-0 md:group-hover:opacity-100 ${isCurrent ? 'md:opacity-100' : ''}">
+            <button data-act="play" title="立即播放" class="rounded-lg p-1.5 text-slate-700 transition hover:bg-black/10 dark:text-slate-200 dark:hover:bg-white/15">
+              <svg class="h-3.5 w-3.5 fill-current" viewBox="0 0 24 24"><path d="M6 4l15 8-15 8z"/></svg>
+            </button>
+            <button data-act="queue" title="加入播放队列" class="rounded-lg p-1.5 text-slate-700 transition hover:bg-black/10 dark:text-slate-200 dark:hover:bg-white/15">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <button data-act="lyrics" title="歌词预览与复核" class="rounded-lg p-1.5 text-slate-700 transition hover:bg-black/10 dark:text-slate-200 dark:hover:bg-white/15">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+            </button>
+          </div>
+        `;
+
+        row.querySelector('[data-act="play"]').onclick = (e) => {
+          e.stopPropagation();
+          playSong(song.id);
+        };
+        row.querySelector('[data-act="queue"]').onclick = (e) => {
+          e.stopPropagation();
+          addSongToQueue(song.id);
+        };
+        row.querySelector('[data-act="lyrics"]').onclick = (e) => {
+          e.stopPropagation();
+          openLyricsModal(song.id);
+        };
+        return row;
+      }
+
+      function renderLibrary() {
+        const filtered = getFilteredSongs();
+        renderLibraryHeader(filtered);
+        renderLibraryToolbar();
+
+        const container = document.getElementById('libraryBodyContainer');
+        const empty = document.getElementById('emptyState');
+        container.innerHTML = '';
+
+        if (filtered.length === 0) {
+          container.classList.add('hidden');
+          empty.classList.remove('hidden');
+          empty.classList.add('flex');
+          return;
+        }
+        container.classList.remove('hidden');
+        empty.classList.add('hidden');
+        empty.classList.remove('flex');
+
+        if (state.libraryViewMode === 'list') {
+          const tableWrap = document.createElement('div');
+          tableWrap.className = 'glass-panel rounded-2xl p-2';
+
+          const thead = document.createElement('div');
+          thead.className =
+            'hidden grid-cols-[40px_minmax(220px,2.4fr)_minmax(100px,1fr)_minmax(120px,1.2fr)_120px_84px_56px_104px] items-center gap-3 border-b border-black/5 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-slate-400 md:grid';
+          thead.innerHTML =
+            '<div class="text-center">#</div><div>歌曲标题</div><div>歌手</div><div>专辑</div><div>情绪标签</div><div>复核状态</div><div>时长</div><div class="text-right">操作</div>';
+          tableWrap.appendChild(thead);
+
+          const rowsWrap = document.createElement('div');
+          rowsWrap.className = 'mt-1 space-y-0.5';
+          filtered.forEach((song, i) => rowsWrap.appendChild(createTrackRow(song, i)));
+          tableWrap.appendChild(rowsWrap);
+          container.appendChild(tableWrap);
+          return;
+        }
+
+        const groupKey = state.libraryViewMode === 'album' ? 'album' : 'artist';
+        const groups = new Map();
+        filtered.forEach((song) => {
+          const k = song[groupKey];
+          if (!groups.has(k)) groups.set(k, []);
+          groups.get(k).push(song);
+        });
+
+        const stack = document.createElement('div');
+        stack.className = 'space-y-4';
+
+        groups.forEach((groupSongs, label) => {
+          const lead = groupSongs[0];
+          const card = document.createElement('div');
+          card.className = 'glass-panel overflow-hidden rounded-2xl';
+
+          const header = document.createElement('div');
+          header.className =
+            'flex flex-wrap items-center justify-between gap-3 border-b border-black/5 px-4 py-3 dark:border-white/10';
+
+          const avatarClass = groupKey === 'artist' ? 'rounded-full' : 'rounded-xl';
+          const subtitle =
+            groupKey === 'album'
+              ? `${lead.artist} · ${lead.year} · 共 ${groupSongs.length} 首`
+              : `累计播放 ${groupSongs.reduce((sum, s) => sum + s.playCount, 0)} 次 · 共 ${groupSongs.length} 首`;
+
+          header.innerHTML = `
+            <div class="flex items-center gap-3">
+              <div class="flex h-11 w-11 shrink-0 items-center justify-center ${avatarClass} bg-gradient-to-br ${lead.coverGradient} text-sm font-bold text-white shadow">
+                ${label.slice(0, 1)}
+              </div>
+              <div>
+                <div class="text-sm font-bold">${label}</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">${subtitle}</div>
+              </div>
+            </div>
+            <button data-gplay class="accent-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white">
+              ▶ 播放此${groupKey === 'album' ? '专辑' : '歌手'}
+            </button>
+          `;
+          header.querySelector('[data-gplay]').onclick = () =>
+            playList(groupSongs.map((s) => s.id));
+
+          const listWrap = document.createElement('div');
+          listWrap.className = 'space-y-0.5 p-2';
+          groupSongs.forEach((song, idx) => listWrap.appendChild(createTrackRow(song, idx)));
+
+          card.appendChild(header);
+          card.appendChild(listWrap);
+          stack.appendChild(card);
+        });
+
+        container.appendChild(stack);
+      }
+
+      function renderAiDjPresets() {
+        const row = document.getElementById('presetScenesRow');
+        row.innerHTML = '';
+        PRESETS.forEach((p) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className =
+            'rounded-full border border-black/10 bg-white/60 px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white/90 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/20';
+          btn.textContent = p.label;
+          btn.onclick = () => {
+            document.getElementById('aiPromptInput').value = p.prompt;
+            runAiMatch(p.prompt);
+          };
+          row.appendChild(btn);
+        });
+      }
+
+      function runAiMatch(promptText) {
+        const q = promptText.trim().toLowerCase();
+        if (!q) {
+          showToast('warning', '请先输入你想听的场景或心情');
+          return;
+        }
+        const matchedLangs = LANGUAGES.filter(
+          (l) => q.includes(l.toLowerCase()) || (l === '英语' && q.includes('英文')) || (l === '国语' && q.includes('中文')),
+        );
+        const matchedMoods = MOODS.filter(
+          (m) => q.includes(m.toLowerCase()) || (m === '雨天' && q.includes('下雨')) || (m === '专注' && (q.includes('代码') || q.includes('学习'))),
+        );
+
+        const scored = state.songs
+          .filter((s) => !s.isDemoBrokenAudio)
+          .map((song) => {
+            let score = 0;
+            if (matchedLangs.includes(song.language)) score += 4;
+            matchedMoods.forEach((m) => {
+              if (song.moods.includes(m)) score += 3;
+            });
+            return { song, score };
+          })
+          .sort((a, b) => b.score - a.score || b.song.playCount - a.song.playCount);
+
+        const picked = scored.filter((x) => x.score > 0).map((x) => x.song).slice(0, 5);
+        const finalSongs = picked.length > 0 ? picked : scored.slice(0, 3).map((x) => x.song);
+        state.aiPlaylistIds = finalSongs.map((s) => s.id);
+
+        document.getElementById('aiExtractedTags').innerHTML = [...matchedLangs, ...matchedMoods]
+          .map(
+            (t) =>
+              `<span class="rounded-full bg-black/5 px-2.5 py-0.5 text-[11px] font-medium dark:bg-white/10"># ${t}</span>`,
+          )
+          .join('');
+
+        document.getElementById('aiReasonText').textContent =
+          matchedLangs.length + matchedMoods.length > 0
+            ? `解析完成：共匹配 ${finalSongs.length} 首贴合当前场景的曲目（已自动屏蔽坏轨样本）。`
+            : '未识别到显式标签，已为您启用高热度治愈系曲目兜底推荐。';
+
+        const listEl = document.getElementById('aiResultList');
+        listEl.innerHTML = '';
+        finalSongs.forEach((song, i) => listEl.appendChild(createTrackRow(song, i)));
+        document.getElementById('aiResultPanel').classList.remove('hidden');
+      }
+
+      function renderStats() {
+        const total = state.songs.length;
+        const reviewed = state.songs.filter((s) => s.lyricsStatus === 'reviewed').length;
+        const plays = state.songs.reduce((acc, s) => acc + s.playCount, 0);
+        const langMap = {};
+        state.songs.forEach((s) => {
+          langMap[s.language] = (langMap[s.language] || 0) + 1;
+        });
+
+        document.getElementById('statsKpiGrid').innerHTML = [
+          { label: '归档总曲目', val: `${total} 首` },
+          { label: '已复核歌词', val: `${reviewed} / ${total}` },
+          { label: '累计播放次数', val: `${plays} 次` },
+          { label: '语种覆盖数', val: `${Object.keys(langMap).length} 类` },
+        ]
+          .map(
+            (k) => `
+          <div class="glass-panel rounded-2xl p-5">
+            <div class="text-xs text-slate-500 dark:text-slate-400">${k.label}</div>
+            <div class="mt-2 text-2xl font-extrabold tracking-tight">${k.val}</div>
+          </div>`,
+          )
+          .join('');
+
+        const top5 = [...state.songs].sort((a, b) => b.playCount - a.playCount).slice(0, 5);
+        const maxPlay = Math.max(1, top5[0]?.playCount || 1);
+        document.getElementById('topFiveBars').innerHTML = top5
+          .map(
+            (s, i) => `
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="truncate font-medium">#${i + 1} ${s.title} · ${s.artist}</span>
+              <span class="ml-2 shrink-0 tabular-nums text-slate-500 dark:text-slate-400">${s.playCount} 次</span>
+            </div>
+            <div class="h-2 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+              <div class="h-full rounded-full transition-all" style="width:${(s.playCount / maxPlay) * 100}%; background: var(--accent);"></div>
+            </div>
+          </div>`,
+          )
+          .join('');
+
+        document.getElementById('distributionBars').innerHTML = Object.entries(langMap)
+          .map(
+            ([lang, cnt]) => `
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-medium">${lang}</span>
+              <span class="tabular-nums text-slate-500 dark:text-slate-400">${cnt} 首</span>
+            </div>
+            <div class="h-2 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+              <div class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all" style="width:${(cnt / total) * 100}%"></div>
+            </div>
+          </div>`,
+          )
+          .join('');
+      }
+
+      function openLyricsModal(songId) {
+        state.modalSongId = songId;
+        state.modalEditMode = false;
+        const song = getSong(songId);
+        if (!song) return;
+        document.getElementById('modalLrcTextarea').value = song.lrcRaw;
+        document.getElementById('modalErrorBox').classList.add('hidden');
+        document.getElementById('lyricsModal').classList.remove('hidden');
+        document.getElementById('lyricsModal').classList.add('flex');
+        renderModalLyrics();
+      }
+
+      function renderModalLyrics() {
+        const song = getSong(state.modalSongId);
+        if (!song) return;
+        document.getElementById('modalSongTitle').textContent = song.title;
+        document.getElementById('modalSongMeta').textContent =
+          `${song.artist} · 复核状态：${song.lyricsStatus === 'reviewed' ? '已复核' : '待复核'}`;
+        document.getElementById('modalModeToggleBtn').textContent = state.modalEditMode ? '返回预览' : '编辑复核';
+        document.getElementById('modalLrcPreviewList').classList.toggle('hidden', state.modalEditMode);
+        document.getElementById('modalLrcEditBox').classList.toggle('hidden', !state.modalEditMode);
+
+        if (!state.modalEditMode) {
+          const lines = parseLrc(song.lrcRaw);
+          let activeIdx = -1;
+          if (state.currentSongId === song.id) {
+            lines.forEach((l, i) => {
+              if (l.timeSec <= state.currentTime + 0.05) activeIdx = i;
+            });
+          }
+          const listEl = document.getElementById('modalLrcPreviewList');
+          listEl.innerHTML = '';
+          lines.forEach((line, idx) => {
+            const li = document.createElement('li');
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+              idx === activeIdx
+                ? 'accent-soft-bg accent-text font-semibold'
+                : 'text-slate-700 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
+            }`;
+            btn.innerHTML = `<span class="font-mono text-xs opacity-60">${formatTime(line.timeSec)}</span><span>${line.text}</span>`;
+            btn.onclick = () => {
+              if (state.currentSongId !== song.id) playSong(song.id);
+              state.currentTime = line.timeSec;
+              updatePlayerTimeUI();
+              renderModalLyrics();
+            };
+            li.appendChild(btn);
+            listEl.appendChild(li);
+          });
+        }
+      }
+
+      function updatePlayerTimeUI() {
+        const song = getSong(state.currentSongId);
+        const dur = song ? song.durationSec : 12;
+        const shown = state.isDragging ? state.dragPreviewTime : state.currentTime;
+        document.getElementById('currentTimeLabel').textContent = formatTime(shown);
+        document.getElementById('durationLabel').textContent = formatTime(dur);
+
+        const pct = dur > 0 ? Math.min(100, Math.max(0, (shown / dur) * 100)) : 0;
+        const slider = document.getElementById('progressSlider');
+        slider.max = String(dur);
+        slider.value = String(Math.min(shown, dur));
+        document.getElementById('progressFill').style.width = `${pct}%`;
+        document.getElementById('progressThumb').style.left = `${pct}%`;
+      }
+
+      function updateVolumeTrackUI() {
+        const pct = Math.min(100, Math.max(0, state.volume * 100));
+        document.getElementById('volumeSlider').value = String(state.volume);
+        document.getElementById('volumeFill').style.width = `${pct}%`;
+        document.getElementById('volumeThumb').style.left = `${pct}%`;
+      }
+
+      function renderPlayer() {
+        const song = getSong(state.currentSongId);
+        document.getElementById('playerTitle').textContent = song ? song.title : '未选择曲目';
+        document.getElementById('playerArtist').textContent = song ? `${song.artist} · ${song.language}` : '等待播放';
+        document.getElementById('playPauseIcon').innerHTML = state.isPlaying
+          ? '<svg class="h-4 w-4 fill-current" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
+          : '<svg class="h-4 w-4 translate-x-[1px] fill-current" viewBox="0 0 24 24"><path d="M6 4l15 8-15 8z"/></svg>';
+
+        const waveInline = document.getElementById('playerWaveInline');
+        waveInline.classList.toggle('hidden', !state.isPlaying);
+        waveInline.classList.toggle('flex', state.isPlaying);
+
+        document.getElementById('footerQueueCount').textContent = String(state.queue.length);
+        document.getElementById('drawerQueueCount').textContent = String(state.queue.length);
+
+        const cover = document.getElementById('playerCover');
+        cover.className = `relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br ${
+          song ? song.coverGradient : 'from-slate-600 to-slate-800'
+        } text-white shadow-lg`;
+
+        const drawerList = document.getElementById('queueDrawerList');
+        drawerList.innerHTML = '';
+        if (state.queue.length === 0) {
+          drawerList.innerHTML = '<li class="py-6 text-center text-xs text-slate-400">队列暂无曲目</li>';
+        } else {
+          state.queue.forEach((id) => {
+            const item = getSong(id);
+            if (!item) return;
+            const active = id === state.currentSongId;
+            const li = document.createElement('li');
+            li.className = `flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs ${
+              active
+                ? 'accent-soft-bg accent-text font-semibold'
+                : 'hover:bg-black/5 dark:hover:bg-white/10'
+            }`;
+            li.innerHTML = `
+              <button data-qplay class="min-w-0 flex-1 text-left">
+                <div class="truncate font-medium">${item.title}</div>
+                <div class="truncate text-[11px] opacity-70">${item.artist}</div>
+              </button>
+              <button data-qdel class="rounded p-1 opacity-60 hover:opacity-100">✕</button>
+            `;
+            li.querySelector('[data-qplay]').onclick = () => playSong(item.id);
+            li.querySelector('[data-qdel]').onclick = () => {
+              state.queue = state.queue.filter((qid) => qid !== item.id);
+              if (state.currentSongId === item.id) {
+                state.currentSongId = state.queue[0] || null;
+                state.isPlaying = false;
+                stopPlaybackLoop();
+              }
+              persistState();
+              renderAll();
+            };
+            drawerList.appendChild(li);
+          });
+        }
+        updatePlayerTimeUI();
+        updateVolumeTrackUI();
+      }
+
+      function renderAll() {
+        applyThemeAndStyle();
+        renderSidebarAndTabs();
+        renderLibrary();
+        renderStats();
+        renderPlayer();
+      }
+
+      function openMobileSidebar() {
+        document.getElementById('clientSidebar').classList.remove('-translate-x-full');
+        document.getElementById('sidebarBackdrop').classList.remove('hidden');
+      }
+      function closeMobileSidebar() {
+        document.getElementById('clientSidebar').classList.add('-translate-x-full');
+        document.getElementById('sidebarBackdrop').classList.add('hidden');
+      }
+
+      document.getElementById('openSidebarMobileBtn').onclick = openMobileSidebar;
+      document.getElementById('closeSidebarMobileBtn').onclick = closeMobileSidebar;
+      document.getElementById('sidebarBackdrop').onclick = closeMobileSidebar;
+
+      document.querySelectorAll('.sidebar-nav-btn').forEach((btn) => {
+        btn.onclick = () => {
+          state.activeTab = btn.dataset.tab;
+          closeMobileSidebar();
+          renderSidebarAndTabs();
+          if (state.activeTab === 'stats') renderStats();
+        };
+      });
+
+      document.querySelectorAll('.lib-mode-btn').forEach((btn) => {
+        btn.onclick = () => {
+          state.libraryViewMode = btn.dataset.view;
+          renderLibrary();
+        };
+      });
+
+      document.getElementById('themeDarkBtn').onclick = () => {
+        state.theme = 'dark';
+        persistState();
+        applyThemeAndStyle();
+      };
+      document.getElementById('themeLightBtn').onclick = () => {
+        state.theme = 'light';
+        persistState();
+        applyThemeAndStyle();
+      };
+
+      document.getElementById('searchInput').oninput = (e) => {
+        state.searchQuery = e.target.value;
+        renderLibrary();
+      };
+
+      document.getElementById('searchModeBtn').onclick = () => {
+        state.searchMode = state.searchMode === 'fuzzy' ? 'strict' : 'fuzzy';
+        renderLibrary();
+      };
+
+      document.getElementById('resetFiltersBtn').onclick = () => {
+        state.searchQuery = '';
+        state.selectedLanguages = [];
+        state.selectedMoods = [];
+        state.statusFilter = 'all';
+        state.activeShortcutId = 'all';
+        document.getElementById('searchInput').value = '';
+        renderAll();
+      };
+
+      document.getElementById('playAllHeroBtn').onclick = () => {
+        const ids = getFilteredSongs().map((s) => s.id);
+        playList(ids);
+      };
+
+      document.getElementById('addAllFilteredBtn').onclick = () => {
+        const ids = getFilteredSongs().map((s) => s.id);
+        let added = 0;
+        ids.forEach((id) => {
+          if (!state.queue.includes(id)) {
+            state.queue.push(id);
+            added += 1;
+          }
+        });
+        persistState();
+        renderPlayer();
+        showToast(added > 0 ? 'success' : 'info', added > 0 ? `已将 ${added} 首曲目加入播放队列` : '筛选曲目均已在队列中');
+      };
+
+      document.getElementById('aiGenerateBtn').onclick = () => {
+        runAiMatch(document.getElementById('aiPromptInput').value);
+      };
+
+      document.getElementById('aiPushQueueBtn').onclick = () => {
+        if (state.aiPlaylistIds.length === 0) return;
+        playList(state.aiPlaylistIds);
+        showToast('success', 'AI 歌单已推入播放器并开始播放');
+      };
+
+      document.getElementById('playPauseBtn').onclick = () => {
+        if (!state.currentSongId && state.queue.length > 0) {
+          playSong(state.queue[0]);
+          return;
+        }
+        state.isPlaying = !state.isPlaying;
+        if (state.isPlaying) {
+          startPlaybackLoop();
+        } else {
+          stopPlaybackLoop();
+        }
+        renderLibrary();
+        renderPlayer();
+      };
+
+      document.getElementById('nextBtn').onclick = nextSong;
+      document.getElementById('prevBtn').onclick = prevSong;
+
+      const slider = document.getElementById('progressSlider');
+      slider.onpointerdown = () => {
+        state.isDragging = true;
+        state.dragPreviewTime = state.currentTime;
+      };
+      slider.oninput = (e) => {
+        const val = Number(e.target.value);
+        if (state.isDragging) {
+          state.dragPreviewTime = val;
+          updatePlayerTimeUI();
+        } else {
+          state.currentTime = val;
+          updatePlayerTimeUI();
+        }
+      };
+      slider.onpointerup = () => {
+        state.isDragging = false;
+        state.currentTime = state.dragPreviewTime;
+        updatePlayerTimeUI();
+      };
+
+      document.getElementById('volumeSlider').oninput = (e) => {
+        state.volume = Number(e.target.value);
+        persistState();
+        updateVolumeTrackUI();
+      };
+
+      document.getElementById('toggleDrawerBtn').onclick = () => {
+        state.drawerOpen = !state.drawerOpen;
+        document.getElementById('queueDrawer').classList.toggle('hidden', !state.drawerOpen);
+      };
+      document.getElementById('closeDrawerBtn').onclick = () => {
+        state.drawerOpen = false;
+        document.getElementById('queueDrawer').classList.add('hidden');
+      };
+      document.getElementById('clearQueueBtn').onclick = () => {
+        state.queue = [];
+        state.currentSongId = null;
+        state.isPlaying = false;
+        stopPlaybackLoop();
+        persistState();
+        renderAll();
+      };
+
+      document.getElementById('playerLyricsBtn').onclick = () => {
+        if (state.currentSongId) openLyricsModal(state.currentSongId);
+      };
+      document.getElementById('modalCloseBtn').onclick = () => {
+        state.modalSongId = null;
+        document.getElementById('lyricsModal').classList.add('hidden');
+        document.getElementById('lyricsModal').classList.remove('flex');
+      };
+      document.getElementById('modalModeToggleBtn').onclick = () => {
+        state.modalEditMode = !state.modalEditMode;
+        renderModalLyrics();
+      };
+
+      function shiftDraft(delta) {
+        const ta = document.getElementById('modalLrcTextarea');
+        const lines = parseLrc(ta.value);
+        if (lines.length === 0) return;
+        ta.value = lines
+          .map((l) => `[${formatLrcStamp(Math.max(0, l.timeSec + delta))}]${l.text}`)
+          .join('\n');
+      }
+      document.getElementById('shiftBackBtn').onclick = () => shiftDraft(-0.5);
+      document.getElementById('shiftForwardBtn').onclick = () => shiftDraft(0.5);
+
+      document.getElementById('saveLyricsBtn').onclick = () => {
+        const song = getSong(state.modalSongId);
+        if (!song) return;
+        const raw = document.getElementById('modalLrcTextarea').value;
+        const parsed = parseLrc(raw);
+        const errBox = document.getElementById('modalErrorBox');
+        if (parsed.length === 0) {
+          errBox.textContent = '保存失败：请至少包含一条合法的 [mm:ss.xx] 歌词行。';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        errBox.classList.add('hidden');
+        song.lrcRaw = raw;
+        song.lyricsStatus = 'reviewed';
+        state.modalEditMode = false;
+        persistState();
+        renderModalLyrics();
+        renderLibrary();
+        renderStats();
+        showToast('success', `《${song.title}》歌词已保存并标记为已复核`);
+      };
+
+      renderAiDjPresets();
+      renderAll();
+    </script>
+  </body>
+</html>

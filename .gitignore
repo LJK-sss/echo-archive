@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Build & Vite
+dist/
+dist-ssr/
+.vite/
+*.local
+
+# Test outputs
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Env & Editor
+.env
+.env.local
+.env.*.local
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+
+# Course binary artifacts
+*.pptx
+~$*
