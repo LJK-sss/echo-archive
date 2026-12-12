@@ -1,100 +1,221 @@
-import { Pause, Play, X } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMusicStore } from '../../store/useMusicStore';
-import { formatLrcTime, parseLrc } from '../../utils/lrc';
+import type { Song } from '../../types/music';
+import {
+  findActiveLrcIndex,
+  formatLrcTime,
+  parseLrc,
+  serializeLrc,
+  shiftLrcOffset,
+  shiftSingleLrcLine,
+  validateLrcRaw,
+} from '../../utils/lrc';
 
 export function LyricsModal() {
-  const songs = useMusicStore((s) => s.songs);
-  const lyricsModalSongId = useMusicStore((s) => s.lyricsModalSongId);
-  const currentSong = useMusicStore((s) => s.currentSong);
-  const isPlaying = useMusicStore((s) => s.isPlaying);
-  const currentTime = useMusicStore((s) => s.currentTime);
-
-  const closeLyricsModal = useMusicStore((s) => s.closeLyricsModal);
-  const loadTrackPaused = useMusicStore((s) => s.loadTrackPaused);
-  const play = useMusicStore((s) => s.play);
-  const pause = useMusicStore((s) => s.pause);
-  const seek = useMusicStore((s) => s.seek);
-  const showToast = useMusicStore((s) => s.showToast);
-
-  const targetSong = songs.find((s) => s.id === lyricsModalSongId) ?? null;
-  const lines = useMemo(
-    () => (targetSong ? parseLrc(targetSong.lrcRaw) : []),
-    [targetSong],
+  const song = useMusicStore((state) =>
+    state.songs.find((item) => item.id === state.lyricsModalSongId),
   );
+  return song ? <LyricsEditor key={song.id} song={song} /> : null;
+}
 
-  // 单轨防冲突协议：打开弹窗时若正在播其他曲目，自动暂停并切换为目标曲目就绪态
+function LyricsEditor({ song }: { song: Song }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState(song.lrcRaw);
+  const [error, setError] = useState('');
+  const store = useMusicStore();
+  const lines = useMemo(() => parseLrc(draft), [draft]);
+  const active =
+    store.currentSongId === song.id ? findActiveLrcIndex(lines, store.currentTime) : -1;
+
   useEffect(() => {
-    if (!targetSong) return;
-    if (currentSong?.id !== targetSong.id) {
-      pause();
-      loadTrackPaused(targetSong);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetSong?.id]);
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
 
-  if (!targetSong) return null;
+  useEffect(() => {
+    const state = useMusicStore.getState();
+    if (state.currentSongId !== song.id) {
+      state.pause();
+      state.loadTrackPaused(song);
+    }
+  }, [song]);
+
+  function getValidDraft() {
+    const check = validateLrcRaw(draft);
+    const invalidSeconds = draft.split(/\r?\n/).findIndex((line) => {
+      const stamp = /^\s*\[\d{1,3}:(\d{1,2})/.exec(line);
+      return stamp !== null && Number(stamp[1]) >= 60;
+    });
+    const message = !check.valid
+      ? (check.error ?? '歌词格式不正确')
+      : invalidSeconds >= 0
+        ? `第 ${invalidSeconds + 1} 行秒数应在 00–59 之间。`
+        : '';
+    setError(message);
+    return message ? null : draft;
+  }
+
+  function close() {
+    if (draft !== song.lrcRaw && !window.confirm('关闭并放弃未保存的修改？')) return;
+    store.closeLyricsModal();
+  }
+
+  function audition(time?: number) {
+    const state = useMusicStore.getState();
+    if (state.currentSongId !== song.id) state.loadTrackPaused(song);
+    if (time !== undefined) state.seek(time);
+    state.play();
+  }
+
+  function download() {
+    const valid = getValidDraft();
+    if (valid === null) return;
+    const url = URL.createObjectURL(
+      new Blob([valid], { type: 'text/plain;charset=utf-8' }),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${song.title.replace(/[<>:"/\\|?*]/g, '_')}.lrc`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function nudge(delta: number, index?: number) {
+    const valid = getValidDraft();
+    if (valid === null) return;
+    setDraft(
+      index === undefined
+        ? shiftLrcOffset(valid, delta)
+        : serializeLrc(shiftSingleLrcLine(lines, index, delta)),
+    );
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-md">
-      <div className="glass-modal flex max-h-[80vh] w-full max-w-xl flex-col rounded-3xl p-6">
-        <div className="flex items-center justify-between border-b border-black/10 pb-3 dark:border-white/10">
-          <div>
-            <h3 className="text-base font-bold">{targetSong.title}</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              成员 B 歌词工作台占位 · 单轨联动时间 {formatLrcTime(currentTime)}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => (isPlaying ? pause() : play())}
-              aria-label={isPlaying ? '暂停试听' : '播放试听'}
-              className="accent-btn flex h-8 w-8 items-center justify-center rounded-full text-white"
-            >
-              {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={closeLyricsModal}
-              aria-label="关闭歌词弹窗"
-              className="rounded-full p-1.5 hover:bg-black/10 dark:hover:bg-white/10"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+    <dialog
+      ref={dialog}
+      aria-labelledby="lyrics-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      className="glass-modal max-h-[90dvh] w-[calc(100%-2rem)] max-w-4xl overflow-auto rounded-3xl p-5 text-inherit backdrop:bg-black/70 sm:p-7"
+    >
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="lyrics-title" className="text-xl font-bold">
+            歌词工作台
+          </h2>
+          <p className="text-sm opacity-75">
+            {song.title} · {song.artist}
+          </p>
         </div>
-
-        <ul className="my-4 flex-1 space-y-2 overflow-y-auto text-xs">
-          {lines.map((line, idx) => (
-            <li key={`${line.timeSec}-${idx}`}>
-              <button
-                type="button"
-                onClick={() => seek(line.timeSec)}
-                className="flex w-full items-center gap-3 rounded-xl bg-black/5 px-3 py-2 text-left hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
-              >
-                <span className="font-mono opacity-60">
-                  {formatLrcTime(line.timeSec)}
-                </span>
-                <span>{line.text}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              showToast('info', '歌词工作台占位与全局单轨播控协议正常');
-              closeLyricsModal();
-            }}
-            className="accent-btn rounded-full px-4 py-1.5 text-xs font-semibold text-white"
-          >
-            关闭占位弹窗
-          </button>
-        </div>
+        <button type="button" onClick={close} className="accent-text">
+          关闭
+        </button>
+      </header>
+      <div className="my-4 flex flex-wrap items-center gap-3 text-sm">
+        <button
+          type="button"
+          className="accent-btn rounded-full px-4 py-2 text-white"
+          onClick={() => {
+            if (store.currentSongId === song.id && store.isPlaying) store.pause();
+            else audition();
+          }}
+        >
+          {store.currentSongId === song.id && store.isPlaying ? '暂停试听' : '播放试听'}
+        </button>
+        <span>
+          {formatLrcTime(store.currentSongId === song.id ? store.currentTime : 0)}
+        </span>
+        <button type="button" onClick={() => nudge(-0.1)}>
+          整体提前 100 ms
+        </button>
+        <button type="button" onClick={() => nudge(0.1)}>
+          整体延后 100 ms
+        </button>
       </div>
-    </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-sm font-medium">
+          LRC 歌词
+          <textarea
+            value={draft}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setError('');
+            }}
+            spellCheck={false}
+            placeholder="[00:00.00]第一句"
+            className="mt-2 block min-h-56 w-full resize-y rounded-xl bg-black/10 p-3 font-mono dark:bg-black/30"
+          />
+        </label>
+        <section
+          aria-label="逐句试听"
+          className="max-h-64 overflow-auto rounded-xl bg-black/10 p-3 dark:bg-black/30"
+        >
+          {lines.length ? (
+            <ol className="space-y-2">
+              {lines.map((line, index) => (
+                <li
+                  key={index}
+                  aria-current={index === active ? 'true' : undefined}
+                  className={
+                    index === active ? 'accent-soft-bg rounded-lg p-2' : 'rounded-lg p-2'
+                  }
+                >
+                  <button
+                    type="button"
+                    className="block text-left text-sm"
+                    onClick={() => audition(line.timeSec)}
+                  >
+                    {formatLrcTime(line.timeSec)} {line.text}
+                  </button>
+                  <div className="mt-1 flex flex-wrap gap-3 text-xs">
+                    <button
+                      type="button"
+                      aria-label={`第 ${index + 1} 句提前 100 ms`}
+                      onClick={() => nudge(-0.1, index)}
+                    >
+                      −100 ms
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`第 ${index + 1} 句延后 100 ms`}
+                      onClick={() => nudge(0.1, index)}
+                    >
+                      +100 ms
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm">输入带时间戳的歌词后可逐句试听。</p>
+          )}
+        </section>
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">
+          {error}
+        </p>
+      )}
+      <footer className="mt-4 flex flex-wrap justify-end gap-3">
+        <button type="button" onClick={download} className="accent-text px-3 py-2">
+          导出 LRC
+        </button>
+        <button
+          type="button"
+          className="accent-btn rounded-full px-4 py-2 text-white"
+          onClick={() => {
+            const valid = getValidDraft();
+            if (valid === null) return;
+            store.updateSongLyrics(song.id, valid);
+            store.showToast('success', '歌词已保存');
+          }}
+        >
+          保存歌词
+        </button>
+      </footer>
+    </dialog>
   );
 }
