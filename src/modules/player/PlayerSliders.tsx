@@ -55,19 +55,19 @@ export function ProgressBar({
 
       <div className="group relative flex h-4 flex-1 items-center">
         <div
-          className={`relative w-full overflow-hidden rounded-full transition-all ${
+          className={`relative w-full overflow-hidden rounded-full transition-[height] ${
             isSeeking ? 'h-1.5' : 'h-1 group-hover:h-1.5'
           }`}
           style={{ background: 'var(--track-bg)' }}
         >
           <div
-            className="h-full rounded-full"
+            className="h-full rounded-full transition-none"
             style={{ width: `${progressPercent}%`, background: 'var(--accent)' }}
           />
         </div>
 
         <div
-          className={`pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow ring-2 ring-black/15 transition-all ${
+          className={`pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow ring-2 ring-black/15 transition-none ${
             isSeeking
               ? 'scale-110 opacity-100'
               : 'scale-75 opacity-0 group-hover:scale-100 group-hover:opacity-100'
@@ -138,17 +138,17 @@ export function VolumeControl({
 
       <div className={`group relative flex h-4 items-center ${widthClass}`}>
         <div
-          className="relative h-1 w-full overflow-hidden rounded-full transition-all group-hover:h-1.5"
+          className="relative h-1 w-full overflow-hidden rounded-full transition-[height] group-hover:h-1.5"
           style={{ background: 'var(--track-bg)' }}
         >
           <div
-            className="h-full rounded-full"
+            className="h-full rounded-full transition-none"
             style={{ width: `${volumePercent}%`, background: 'var(--accent)' }}
           />
         </div>
 
         <div
-          className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow ring-1 ring-black/15 transition-all group-hover:scale-110 group-hover:opacity-100"
+          className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow ring-1 ring-black/15 transition-none group-hover:scale-110 group-hover:opacity-100"
           style={{ left: `${volumePercent}%` }}
         />
 

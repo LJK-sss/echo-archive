@@ -10,7 +10,7 @@ import {
   SkipBack,
   SkipForward,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMusicStore } from '../../store/useMusicStore';
 import { findActiveLrcIndex, parseLrc } from '../../utils/lrc';
 import { PlayQueueDrawer } from './PlayQueueDrawer';
@@ -22,9 +22,12 @@ export function GlobalPlayer() {
   const countedSongRef = useRef<string | null>(null);
   const prevSongIdRef = useRef<string | null>(null);
   const queueTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const playerBarRef = useRef<HTMLElement | null>(null);
 
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
+  const [coverLoadError, setCoverLoadError] = useState(false);
+  const handleCloseQueue = useCallback(() => setIsQueueOpen(false), []);
 
   const currentSong = useMusicStore((s) => s.currentSong);
   const currentSongId = useMusicStore((s) => s.currentSongId);
@@ -84,6 +87,10 @@ export function GlobalPlayer() {
       playerRuntime.setAudioDuration(0);
     }
   }, [currentSongId]);
+
+  useEffect(() => {
+    setCoverLoadError(false);
+  }, [currentSong?.id, currentSong?.coverUrl]);
 
   useEffect(() => {
     if (!isPlaying || !currentSongId) {
@@ -173,6 +180,7 @@ export function GlobalPlayer() {
   const ModeIcon =
     playMode === 'single' ? Repeat1 : playMode === 'shuffle' ? Shuffle : Repeat;
   const modeMeta = PLAY_MODE_META[playMode];
+  const showCoverImage = Boolean(currentSong?.coverUrl) && !coverLoadError;
 
   return (
     <>
@@ -233,11 +241,15 @@ export function GlobalPlayer() {
 
       <PlayQueueDrawer
         isOpen={isQueueOpen}
-        onClose={() => setIsQueueOpen(false)}
+        onClose={handleCloseQueue}
         triggerRef={queueTriggerRef}
+        excludeRef={playerBarRef}
       />
 
-      <footer className="glass-player fixed bottom-3 left-3 right-3 z-40 h-[82px] rounded-2xl px-4 backdrop-blur-xl ring-1 ring-white/15 sm:px-6">
+      <footer
+        ref={playerBarRef}
+        className="glass-player fixed bottom-3 left-3 right-3 z-40 h-[82px] rounded-2xl px-4 backdrop-blur-xl ring-1 ring-white/15 sm:px-6"
+      >
         <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 sm:gap-4">
           {/* 左栏：可点击展开全屏浮层的封面 + 歌名 + 播放态声波 + 歌手 + 单行实时歌词预览 */}
           <div className="flex min-w-0 items-center gap-3 sm:w-72 lg:w-80">
@@ -251,29 +263,49 @@ export function GlobalPlayer() {
               }}
               title={currentSong ? '点击展开全屏沉浸式播放浮层' : '暂无播放曲目'}
               aria-label="展开全屏沉浸式播放浮层"
-              className={`group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br text-white shadow-lg transition hover:scale-105 disabled:cursor-default disabled:hover:scale-100 ${
-                currentSong?.coverGradient ?? 'from-slate-600 to-slate-800'
-              }`}
+              className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-neutral-900/90 p-[2px] text-white shadow-lg ring-1 ring-white/25 transition hover:scale-105 disabled:cursor-default disabled:hover:scale-100"
             >
-              {isPlaying ? (
-                <span className="flex h-4 items-end gap-0.5">
-                  <span className="eq-1 h-4 w-1 rounded-full bg-white" />
-                  <span className="eq-2 h-4 w-1 rounded-full bg-white" />
-                  <span className="eq-3 h-4 w-1 rounded-full bg-white" />
-                </span>
-              ) : (
-                <span className="text-sm font-bold">♪</span>
-              )}
+              <div
+                className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-gradient-to-br animate-[spin_20s_linear_infinite] ${
+                  currentSong?.coverGradient ?? 'from-slate-600 to-slate-800'
+                }`}
+                style={{
+                  animationPlayState: isPlaying && currentSong ? 'running' : 'paused',
+                }}
+              >
+                {showCoverImage ? (
+                  <>
+                    <img
+                      src={currentSong?.coverUrl}
+                      alt={`${currentSong?.title ?? '曲目'} 封面`}
+                      onError={() => setCoverLoadError(true)}
+                      className="h-full w-full object-cover"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute h-2.5 w-2.5 rounded-full bg-neutral-950/90 ring-2 ring-white/50"
+                    />
+                  </>
+                ) : isPlaying ? (
+                  <span className="flex h-4 items-end gap-0.5">
+                    <span className="eq-1 h-4 w-1 rounded-full bg-white" />
+                    <span className="eq-2 h-4 w-1 rounded-full bg-white" />
+                    <span className="eq-3 h-4 w-1 rounded-full bg-white" />
+                  </span>
+                ) : (
+                  <span className="text-sm font-bold">♪</span>
+                )}
+              </div>
 
               {currentSong && (
-                <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
+                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/45 opacity-0 transition group-hover:opacity-100">
                   <Maximize2 className="h-4 w-4 text-white" />
                 </span>
               )}
             </button>
 
             <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {currentSong?.title ?? '未选择曲目'}
                 </span>

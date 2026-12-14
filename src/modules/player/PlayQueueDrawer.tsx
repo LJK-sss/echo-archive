@@ -8,14 +8,26 @@ interface PlayQueueDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   triggerRef?: RefObject<HTMLButtonElement | null>;
+  excludeRef?: RefObject<HTMLElement | null>;
+  positionClassName?: string;
+  closedTranslateClass?: string;
+  disableEscapeClose?: boolean;
 }
 
 /**
- * 右下角悬浮毛玻璃「当前播放队列抽屉」：
- * - 固定于底栏正上方（约 360px 宽、最大高度 420px、z-[45]）
+ * 悬浮毛玻璃「当前播放队列抽屉」：
+ * - 默认固定于底栏正上方（约 360px 宽、最大高度 420px、z-[45]），支持在全屏浮层内复用定位
  * - 支持重装全部演示曲目、点击切歌、当前曲目主题微光与动态音符高亮、单曲移出队列及清空
  */
-export function PlayQueueDrawer({ isOpen, onClose, triggerRef }: PlayQueueDrawerProps) {
+export function PlayQueueDrawer({
+  isOpen,
+  onClose,
+  triggerRef,
+  excludeRef,
+  positionClassName = 'fixed bottom-[96px] right-3 z-[45] max-h-[420px] sm:right-4',
+  closedTranslateClass = 'translate-y-3',
+  disableEscapeClose = false,
+}: PlayQueueDrawerProps) {
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const [entered, setEntered] = useState(false);
 
@@ -57,22 +69,40 @@ export function PlayQueueDrawer({ isOpen, onClose, triggerRef }: PlayQueueDrawer
       if (!target) return;
       if (drawerRef.current?.contains(target)) return;
       if (triggerRef?.current?.contains(target)) return;
+      if (excludeRef?.current?.contains(target)) return;
       onClose();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isNowPlayingOpen && !lyricsModalSongId) {
+      if (
+        !disableEscapeClose &&
+        e.key === 'Escape' &&
+        !isNowPlayingOpen &&
+        !lyricsModalSongId
+      ) {
         onClose();
       }
     };
 
     document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
+    if (!disableEscapeClose) {
+      window.addEventListener('keydown', handleKeyDown);
+    }
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
+      if (!disableEscapeClose) {
+        window.removeEventListener('keydown', handleKeyDown);
+      }
     };
-  }, [isOpen, onClose, triggerRef, isNowPlayingOpen, lyricsModalSongId]);
+  }, [
+    isOpen,
+    onClose,
+    triggerRef,
+    excludeRef,
+    isNowPlayingOpen,
+    lyricsModalSongId,
+    disableEscapeClose,
+  ]);
 
   if (!isOpen) return null;
 
@@ -81,8 +111,8 @@ export function PlayQueueDrawer({ isOpen, onClose, triggerRef }: PlayQueueDrawer
       ref={drawerRef}
       role="region"
       aria-label="当前播放队列抽屉"
-      className={`glass-modal fixed bottom-[96px] right-3 z-[45] flex max-h-[420px] w-[360px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl p-4 backdrop-blur-xl ring-1 ring-white/15 transition-all duration-200 ease-out sm:right-4 ${
-        entered ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0'
+      className={`glass-modal flex w-[360px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl p-4 backdrop-blur-xl ring-1 ring-white/15 transition-all duration-200 ease-out ${positionClassName} ${
+        entered ? 'translate-y-0 opacity-100' : `${closedTranslateClass} opacity-0`
       }`}
     >
       <div className="mb-3 flex shrink-0 items-center justify-between gap-2 border-b border-black/10 pb-2.5 dark:border-white/10">
@@ -189,7 +219,7 @@ export function PlayQueueDrawer({ isOpen, onClose, triggerRef }: PlayQueueDrawer
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
                       {isCurrent && (
                         <Music2
                           aria-hidden="true"
@@ -215,7 +245,7 @@ export function PlayQueueDrawer({ isOpen, onClose, triggerRef }: PlayQueueDrawer
                   onClick={() => removeFromQueue(song.id)}
                   aria-label={`移出队列 ${song.title}`}
                   title="移出队列"
-                  className="rounded-lg p-1 text-slate-400 opacity-75 transition hover:bg-black/10 hover:text-rose-500 hover:opacity-100 dark:hover:bg-white/10"
+                  className="shrink-0 rounded-lg p-1 text-slate-400 opacity-75 transition hover:bg-black/10 hover:text-rose-500 hover:opacity-100 dark:hover:bg-white/10"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>

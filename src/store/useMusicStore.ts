@@ -8,6 +8,8 @@ import type {
   MusicStoreState,
   PlayMode,
   Song,
+  StylePreset,
+  ThemeMode,
 } from '../types/music';
 import { shiftLrcOffset } from '../utils/lrc';
 
@@ -61,6 +63,90 @@ function makeToastId(): string {
 
 const PLAY_MODE_ORDER: PlayMode[] = ['sequence', 'single', 'shuffle'];
 
+interface ShuffleSession {
+  order: string[];
+  cursor: number;
+}
+
+const shuffleSession: ShuffleSession = {
+  order: [],
+  cursor: -1,
+};
+
+function fisherYatesShuffle(items: readonly string[]): string[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function buildShuffleOrder(
+  queue: readonly string[],
+  options?: { pinFirstId?: string | null; avoidFirstId?: string | null },
+): string[] {
+  const uniqueQueue = Array.from(new Set(queue));
+  if (uniqueQueue.length <= 1) return uniqueQueue;
+
+  const pinFirstId = options?.pinFirstId ?? null;
+  if (pinFirstId && uniqueQueue.includes(pinFirstId)) {
+    const rest = uniqueQueue.filter((id) => id !== pinFirstId);
+    return [pinFirstId, ...fisherYatesShuffle(rest)];
+  }
+
+  const shuffled = fisherYatesShuffle(uniqueQueue);
+  const avoidFirstId = options?.avoidFirstId ?? null;
+  if (avoidFirstId && shuffled[0] === avoidFirstId) {
+    const swapIdx = 1 + Math.floor(Math.random() * (shuffled.length - 1));
+    [shuffled[0], shuffled[swapIdx]] = [shuffled[swapIdx], shuffled[0]];
+  }
+  return shuffled;
+}
+
+function resetShuffleSession(): void {
+  shuffleSession.order = [];
+  shuffleSession.cursor = -1;
+}
+
+function isShuffleOrderInSync(queue: readonly string[]): boolean {
+  const uniqueQueue = Array.from(new Set(queue));
+  if (shuffleSession.order.length !== uniqueQueue.length) return false;
+  const queueSet = new Set(uniqueQueue);
+  return shuffleSession.order.every((id) => queueSet.has(id));
+}
+
+function rebuildShuffleSession(
+  queue: readonly string[],
+  currentSongId: string | null,
+): void {
+  if (queue.length === 0) {
+    resetShuffleSession();
+    return;
+  }
+  const pinFirstId = currentSongId && queue.includes(currentSongId) ? currentSongId : null;
+  shuffleSession.order = buildShuffleOrder(queue, { pinFirstId });
+  shuffleSession.cursor = pinFirstId ? 0 : -1;
+}
+
+function ensureShuffleSession(
+  queue: readonly string[],
+  currentSongId: string | null,
+): void {
+  if (!isShuffleOrderInSync(queue)) {
+    rebuildShuffleSession(queue, currentSongId);
+    return;
+  }
+  if (currentSongId) {
+    const idx = shuffleSession.order.indexOf(currentSongId);
+    if (idx >= 0) {
+      shuffleSession.cursor = idx;
+    } else {
+      rebuildShuffleSession(queue, currentSongId);
+    }
+  }
+}
+
 export const useMusicStore = create<MusicStore>()(
   persist(
     (set, get) => ({
@@ -112,9 +198,16 @@ export const useMusicStore = create<MusicStore>()(
         const target = state.songs.find((s) => s.id === songId);
         if (!target) return;
 
-        const nextQueue = state.queue.includes(songId)
-          ? state.queue
-          : [...state.queue, songId];
+        const queueChanged = !state.queue.includes(songId);
+        const nextQueue = queueChanged ? [...state.queue, songId] : state.queue;
+
+        if (state.playMode === 'shuffle') {
+          if (queueChanged || !isShuffleOrderInSync(nextQueue)) {
+            rebuildShuffleSession(nextQueue, songId);
+          } else {
+            shuffleSession.cursor = shuffleSession.order.indexOf(songId);
+          }
+        }
 
         set({
           queue: nextQueue,
@@ -137,6 +230,11 @@ export const useMusicStore = create<MusicStore>()(
 
         const safeIndex = Math.max(0, Math.min(startIndex, validIds.length - 1));
         const nextId = validIds[safeIndex];
+        if (state.playMode === 'shuffle') {
+          rebuildShuffleSession(validIds, nextId);
+        } else {
+          resetShuffleSession();
+        }
         set({
           queue: validIds,
           currentSongId: nextId,
@@ -159,9 +257,13 @@ export const useMusicStore = create<MusicStore>()(
           return;
         }
 
+        const nextQueue = [...state.queue, songId];
         const nextCurrentId = state.currentSongId ?? songId;
+        if (state.playMode === 'shuffle') {
+          rebuildShuffleSession(nextQueue, nextCurrentId);
+        }
         set({
-          queue: [...state.queue, songId],
+          queue: nextQueue,
           currentSongId: nextCurrentId,
           currentSong: resolveCurrentSong(state.songs, nextCurrentId),
         });
@@ -178,9 +280,13 @@ export const useMusicStore = create<MusicStore>()(
           return;
         }
 
+        const nextQueue = [...state.queue, ...newIds];
         const nextCurrentId = state.currentSongId ?? newIds[0];
+        if (state.playMode === 'shuffle') {
+          rebuildShuffleSession(nextQueue, nextCurrentId);
+        }
         set({
-          queue: [...state.queue, ...newIds],
+          queue: nextQueue,
           currentSongId: nextCurrentId,
           currentSong: resolveCurrentSong(state.songs, nextCurrentId),
         });
@@ -198,6 +304,12 @@ export const useMusicStore = create<MusicStore>()(
           if (!nextCurrentId) nextIsPlaying = false;
         }
 
+        if (state.playMode === 'shuffle') {
+          rebuildShuffleSession(nextQueue, nextCurrentId);
+        } else if (nextQueue.length === 0) {
+          resetShuffleSession();
+        }
+
         set({
           queue: nextQueue,
           currentSongId: nextCurrentId,
@@ -208,6 +320,7 @@ export const useMusicStore = create<MusicStore>()(
       },
 
       clearQueue: () => {
+        resetShuffleSession();
         set({
           queue: [],
           currentSongId: null,
@@ -274,11 +387,21 @@ export const useMusicStore = create<MusicStore>()(
         }
 
         if (state.playMode === 'shuffle' && state.queue.length > 1) {
-          const candidates = state.queue.filter((id) => id !== state.currentSongId);
-          const randomId = candidates[Math.floor(Math.random() * candidates.length)];
+          ensureShuffleSession(state.queue, state.currentSongId);
+          let nextCursor = shuffleSession.cursor + 1;
+          if (nextCursor >= shuffleSession.order.length) {
+            const lastPlayedId =
+              shuffleSession.order[shuffleSession.order.length - 1] ?? state.currentSongId;
+            shuffleSession.order = buildShuffleOrder(state.queue, {
+              avoidFirstId: lastPlayedId,
+            });
+            nextCursor = 0;
+          }
+          shuffleSession.cursor = nextCursor;
+          const nextId = shuffleSession.order[nextCursor];
           set({
-            currentSongId: randomId,
-            currentSong: resolveCurrentSong(state.songs, randomId),
+            currentSongId: nextId,
+            currentSong: resolveCurrentSong(state.songs, nextId),
             currentTime: 0,
             seekVersion: state.seekVersion + 1,
             isPlaying: true,
@@ -305,11 +428,16 @@ export const useMusicStore = create<MusicStore>()(
         if (state.queue.length === 0) return;
 
         if (state.playMode === 'shuffle' && state.queue.length > 1) {
-          const candidates = state.queue.filter((id) => id !== state.currentSongId);
-          const randomId = candidates[Math.floor(Math.random() * candidates.length)];
+          ensureShuffleSession(state.queue, state.currentSongId);
+          const prevCursor =
+            shuffleSession.cursor > 0
+              ? shuffleSession.cursor - 1
+              : shuffleSession.order.length - 1;
+          shuffleSession.cursor = prevCursor;
+          const prevId = shuffleSession.order[prevCursor];
           set({
-            currentSongId: randomId,
-            currentSong: resolveCurrentSong(state.songs, randomId),
+            currentSongId: prevId,
+            currentSong: resolveCurrentSong(state.songs, prevId),
             currentTime: 0,
             seekVersion: state.seekVersion + 1,
             isPlaying: true,
@@ -320,7 +448,8 @@ export const useMusicStore = create<MusicStore>()(
         const currentIndex = state.currentSongId
           ? state.queue.indexOf(state.currentSongId)
           : 0;
-        const prevIndex = (currentIndex - 1 + state.queue.length) % state.queue.length;
+        const safeCurrentIndex = currentIndex >= 0 ? currentIndex : 0;
+        const prevIndex = (safeCurrentIndex - 1 + state.queue.length) % state.queue.length;
         const prevId = state.queue[prevIndex];
         set({
           currentSongId: prevId,
@@ -340,11 +469,24 @@ export const useMusicStore = create<MusicStore>()(
           single: '单曲循环',
           shuffle: '随机播放',
         };
+        if (nextMode === 'shuffle') {
+          rebuildShuffleSession(state.queue, state.currentSongId);
+        } else {
+          resetShuffleSession();
+        }
         set({ playMode: nextMode });
         state.showToast('info', `播放模式已切换为：${labelMap[nextMode]}`);
       },
 
-      setPlayMode: (mode) => set({ playMode: mode }),
+      setPlayMode: (mode) => {
+        const state = get();
+        if (mode === 'shuffle') {
+          rebuildShuffleSession(state.queue, state.currentSongId);
+        } else {
+          resetShuffleSession();
+        }
+        set({ playMode: mode });
+      },
 
       updateSongLyrics: (songId, newLrcRaw) => {
         set((state) => {
@@ -463,6 +605,12 @@ export const useMusicStore = create<MusicStore>()(
           state.currentSongId && restoredQueue.includes(state.currentSongId);
         const nextCurrentId = keepCurrent ? state.currentSongId : restoredQueue[0];
 
+        if (state.playMode === 'shuffle') {
+          rebuildShuffleSession(restoredQueue, nextCurrentId);
+        } else {
+          resetShuffleSession();
+        }
+
         set({
           queue: restoredQueue,
           currentSongId: nextCurrentId,
@@ -535,6 +683,9 @@ export const useMusicStore = create<MusicStore>()(
         }
 
         const nextSongObj = state.songs.find((s) => s.id === nextValidId) ?? null;
+        if (state.playMode === 'shuffle') {
+          ensureShuffleSession(state.queue, nextValidId);
+        }
         set({
           failedSongIds: updatedFailed,
           consecutiveErrorCount: nextConsecutive,
@@ -550,10 +701,51 @@ export const useMusicStore = create<MusicStore>()(
         );
       },
 
-      resetStoreForTest: () => set(getInitialState()),
+      resetStoreForTest: () => {
+        resetShuffleSession();
+        set(getInitialState());
+      },
     }),
     {
       name: 'echo-archive-storage',
+      version: 2,
+      migrate: (persistedState, version) => {
+        const base = getInitialState();
+        const incoming =
+          (persistedState as Partial<{
+            songs: Song[];
+            queue: string[];
+            currentSongId: string | null;
+            playMode: PlayMode;
+            volume: number;
+            theme: ThemeMode;
+            stylePreset: StylePreset;
+          }> | undefined) ?? {};
+        const fallbackCurrentId = base.currentSongId ?? '';
+
+        if (version < 2) {
+          // 曲库升级为真实 MP3 测试样本后，清空旧版合成 WAV 缓存并保留用户主题/音量偏好
+          return {
+            songs: base.songs,
+            queue: base.queue,
+            currentSongId: fallbackCurrentId,
+            playMode: incoming.playMode ?? base.playMode,
+            volume: typeof incoming.volume === 'number' ? incoming.volume : base.volume,
+            theme: incoming.theme ?? base.theme,
+            stylePreset: incoming.stylePreset ?? base.stylePreset,
+          };
+        }
+
+        return {
+          songs: Array.isArray(incoming.songs) ? incoming.songs : base.songs,
+          queue: Array.isArray(incoming.queue) ? incoming.queue : base.queue,
+          currentSongId: incoming.currentSongId ?? fallbackCurrentId,
+          playMode: incoming.playMode ?? base.playMode,
+          volume: typeof incoming.volume === 'number' ? incoming.volume : base.volume,
+          theme: incoming.theme ?? base.theme,
+          stylePreset: incoming.stylePreset ?? base.stylePreset,
+        };
+      },
       partialize: (state) => {
         const persistentSongs = state.songs.filter(
           (song) => !song.isLocalBlob && !song.audioUrl.startsWith('blob:'),
@@ -582,7 +774,20 @@ export const useMusicStore = create<MusicStore>()(
               (song) => !song.isLocalBlob && !song.audioUrl.startsWith('blob:'),
             )
           : currentState.songs;
-        const safeSongs = filteredSongs.length > 0 ? filteredSongs : currentState.songs;
+        const mockCoverMap = new Map(
+          MOCK_SONGS.filter((s) => Boolean(s.coverUrl)).map((s) => [s.id, s.coverUrl]),
+        );
+        const safeSongs = (filteredSongs.length > 0 ? filteredSongs : currentState.songs).map(
+          (song) => {
+            if (!song.coverUrl) {
+              const defaultCover = mockCoverMap.get(song.id);
+              if (defaultCover) {
+                return { ...song, coverUrl: defaultCover };
+              }
+            }
+            return song;
+          },
+        );
         const safeIdSet = new Set(safeSongs.map((s) => s.id));
         const safeQueue = Array.isArray(incoming.queue)
           ? incoming.queue.filter((id) => safeIdSet.has(id))
@@ -591,6 +796,13 @@ export const useMusicStore = create<MusicStore>()(
           incoming.currentSongId && safeIdSet.has(incoming.currentSongId)
             ? incoming.currentSongId
             : (safeQueue[0] ?? safeSongs[0]?.id ?? null);
+
+        const safePlayMode = incoming.playMode ?? currentState.playMode;
+        if (safePlayMode === 'shuffle') {
+          rebuildShuffleSession(safeQueue, safeCurrentId);
+        } else {
+          resetShuffleSession();
+        }
 
         return {
           ...currentState,

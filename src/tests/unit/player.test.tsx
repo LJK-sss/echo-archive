@@ -5,6 +5,7 @@ import { GlobalPlayer } from '../../modules/player/GlobalPlayer';
 import { NowPlayingOverlay } from '../../modules/player/NowPlayingOverlay';
 import { playerRuntime } from '../../modules/player/playerShared';
 import { useMusicStore } from '../../store/useMusicStore';
+import { parseLrc } from '../../utils/lrc';
 
 describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
   beforeEach(() => {
@@ -33,20 +34,22 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
   });
 
   it('preloads all demo songs into queue paused and updates live single-line lyric preview', () => {
+    const firstSongLines = parseLrc(MOCK_SONGS[0].lrcRaw);
+    const targetLine = firstSongLines[2];
     render(<GlobalPlayer />);
 
     expect(screen.getByTestId('footer-queue-count')).toHaveTextContent(
       String(MOCK_SONGS.length),
     );
     expect(screen.getByTestId('player-live-lyric')).toHaveTextContent(
-      '夏夜微风吹过街角的便利店',
+      firstSongLines[0].text,
     );
 
     act(() => {
-      useMusicStore.getState().seek(5.0);
+      useMusicStore.getState().seek(targetLine.timeSec + 0.2);
     });
     expect(screen.getByTestId('player-live-lyric')).toHaveTextContent(
-      '冰镇汽水冒着细碎的气泡',
+      targetLine.text,
     );
   });
 
@@ -142,12 +145,12 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
     ).toBeInTheDocument();
 
     // 点击队列中第二首歌切歌并播放
-    fireEvent.click(screen.getByText('星屑のコーディング (星屑编程夜)'));
-    expect(useMusicStore.getState().currentSongId).toBe('song-02');
+    fireEvent.click(screen.getByText(MOCK_SONGS[1].title));
+    expect(useMusicStore.getState().currentSongId).toBe(MOCK_SONGS[1].id);
     expect(useMusicStore.getState().isPlaying).toBe(true);
 
     // 单曲移出队列
-    fireEvent.click(screen.getByRole('button', { name: '移出队列 夏夜微风与便利店' }));
+    fireEvent.click(screen.getByRole('button', { name: `移出队列 ${MOCK_SONGS[0].title}` }));
     expect(useMusicStore.getState().queue).toHaveLength(MOCK_SONGS.length - 1);
 
     // 清空队列展示空态并使用“重装全部演示曲目”恢复
@@ -208,6 +211,7 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
   });
 
   it('seeks playback when clicking a lyric line in NowPlayingOverlay and shows empty state when lyrics are missing', () => {
+    const targetLine = parseLrc(MOCK_SONGS[0].lrcRaw)[2];
     render(
       <>
         <GlobalPlayer />
@@ -220,10 +224,10 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
     });
 
     const lyricLineBtn = screen.getByRole('button', {
-      name: '冰镇汽水冒着细碎的气泡',
+      name: targetLine.text,
     });
     fireEvent.click(lyricLineBtn);
-    expect(useMusicStore.getState().currentTime).toBe(4.8);
+    expect(useMusicStore.getState().currentTime).toBe(targetLine.timeSec);
 
     // 清空当前曲目歌词以验证优雅空态
     act(() => {
@@ -258,5 +262,47 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
     fireEvent.error(audio); // 4 (>3) -> 触发熔断停止
     expect(useMusicStore.getState().isPlaying).toBe(false);
     expect(useMusicStore.getState().consecutiveErrorCount).toBe(4);
+  });
+
+  it('allows opening and operating PlayQueueDrawer inside expanded NowPlayingOverlay with layered Esc close', () => {
+    const { container } = render(
+      <>
+        <GlobalPlayer />
+        <NowPlayingOverlay />
+      </>,
+    );
+
+    const audioBefore = container.querySelector('audio');
+    fireEvent.click(screen.getByRole('button', { name: '展开全屏沉浸式播放浮层' }));
+    const dialog = screen.getByRole('dialog', { name: '全屏沉浸式播放浮层' });
+
+    const overlayQueueBtn = within(dialog).getByRole('button', {
+      name: '全屏播放队列',
+    });
+    expect(within(overlayQueueBtn).getByTestId('overlay-queue-count')).toHaveTextContent(
+      String(MOCK_SONGS.length),
+    );
+
+    // 展开全屏播放队列抽屉并切歌
+    fireEvent.click(overlayQueueBtn);
+    const drawer = within(dialog).getByRole('region', { name: '当前播放队列抽屉' });
+    expect(drawer).toBeInTheDocument();
+
+    fireEvent.click(within(drawer).getByText(MOCK_SONGS[1].title));
+    expect(useMusicStore.getState().currentSongId).toBe(MOCK_SONGS[1].id);
+    expect(useMusicStore.getState().isPlaying).toBe(true);
+    expect(useMusicStore.getState().isNowPlayingOpen).toBe(true);
+    expect(container.querySelector('audio')).toBe(audioBefore);
+
+    // 首次 Esc 仅收起队列抽屉，不退出全屏浮层
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(
+      within(dialog).queryByRole('region', { name: '当前播放队列抽屉' }),
+    ).not.toBeInTheDocument();
+    expect(useMusicStore.getState().isNowPlayingOpen).toBe(true);
+
+    // 再次 Esc 收起全屏浮层
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useMusicStore.getState().isNowPlayingOpen).toBe(false);
   });
 });
