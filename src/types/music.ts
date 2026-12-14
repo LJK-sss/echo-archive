@@ -37,6 +37,7 @@ export interface Song {
   album: string;
   year: number;
   language: LanguageTag;
+  languageInferred?: boolean;
   moods: MoodTag[];
   durationSec: number;
   coverGradient: string;

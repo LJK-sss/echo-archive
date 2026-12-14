@@ -3,7 +3,7 @@ import { Music, Upload, Search, RotateCcw, Pencil, Plus, AudioLines } from 'luci
 import { colors, languages, moods } from './metadata';
 import { TrackDetails } from './TrackDetails';
 import type { Song } from '../../types/music';
-import { Check, FilePenLine, ListPlus, Play, Trash2, X } from 'lucide-react';
+import { Columns3, Check, FilePenLine, ListPlus, Play, Trash2, X } from 'lucide-react';
 import { IconButton } from '../IconButton';
 import { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -111,8 +111,15 @@ export function LibraryView() {
   }
   const chip =
     'rounded-full bg-slate-400/15 px-2.5 py-1 text-xs transition hover:bg-slate-400/25 aria-pressed:bg-[var(--accent)] aria-pressed:text-white';
+  const [showReview, setShowReview] = useState(
+    () => localStorage.getItem('echo-show-review') === 'true',
+  );
   const grid =
-    'grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 px-2 xl:grid-cols-[32px_minmax(140px,2fr)_1fr_1fr_72px_1.1fr_80px_52px_180px]';
+    'grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 px-2 ' +
+    (showReview
+      ? 'xl:grid-cols-[32px_minmax(140px,2fr)_1fr_1fr_72px_1.1fr_80px_52px_156px]'
+      : 'xl:grid-cols-[32px_minmax(140px,2fr)_1fr_1fr_72px_1.1fr_52px_156px]');
+
   return (
     <section className="space-y-5" aria-labelledby="library-title">
       <header className="glass-panel flex flex-wrap items-center gap-5 rounded-3xl p-5 sm:p-7">
@@ -222,12 +229,12 @@ export function LibraryView() {
               </button>
             ))}
           </div>
-          <label className="flex min-w-0 flex-1 basis-44 items-center gap-2 rounded-full border border-slate-400/25 bg-black/5 px-3 py-2 lg:max-w-sm">
+          <label className="flex min-w-0 flex-1 basis-44 items-center gap-2 rounded-full border border-slate-400/25 bg-black/5 px-3 py-2 focus-within:border-[var(--accent)] lg:max-w-sm">
             <Search size={15} />
             <input
               aria-label="搜索歌曲"
               placeholder="搜索歌名 / 歌手 / 专辑 / 标签…"
-              className="min-w-0 flex-1 bg-transparent"
+              className="min-w-0 flex-1 bg-transparent outline-none"
               value={store.searchQuery}
               onChange={(event) => store.setSearchQuery(event.target.value)}
             />
@@ -253,6 +260,14 @@ export function LibraryView() {
             <option value="reviewed">已复核</option>
             <option value="unreviewed">待复核</option>
           </select>
+          <IconButton
+            icon={Columns3}
+            label={showReview ? '隐藏复核状态列' : '显示复核状态列'}
+            onClick={() => {
+              localStorage.setItem('echo-show-review', String(!showReview));
+              setShowReview(!showReview);
+            }}
+          />
           <IconButton icon={RotateCcw} label="重置筛选" onClick={store.resetFilters} />
         </div>
         <div className="mt-3 flex flex-wrap justify-between gap-3 border-t border-slate-400/20 pt-3 text-xs">
@@ -319,7 +334,7 @@ export function LibraryView() {
             }
           />
           {selected.length ? (
-            <div className="col-span-2 flex items-center gap-2 xl:col-span-8">
+            <div className="col-span-2 flex items-center gap-2 xl:col-[2/-1]">
               <span className="mr-auto">已选 {selected.length} 首</span>
               <IconButton
                 icon={ListPlus}
@@ -338,7 +353,14 @@ export function LibraryView() {
           ) : (
             <>
               <span>歌曲标题</span>
-              {['歌手', '专辑', '语种', '情绪标签', '复核状态', '时长'].map((label) => (
+              {[
+                '歌手',
+                '专辑',
+                '语种',
+                '情绪标签',
+                ...(showReview ? ['复核状态'] : []),
+                '时长',
+              ].map((label) => (
                 <span className="hidden xl:block" key={label}>
                   {label}
                 </span>
@@ -369,10 +391,17 @@ export function LibraryView() {
                 const reviewed = song.lyricsStatus === 'reviewed';
                 return (
                   <li
+                    onClick={(event) => {
+                      if (
+                        event.target instanceof Element &&
+                        !event.target.closest('button,input,label,[data-row-actions]')
+                      )
+                        store.playSong(song.id);
+                    }}
                     key={song.id}
                     className={
                       grid +
-                      ' group rounded-xl py-2 text-xs hover:bg-slate-400/10 ' +
+                      ' group cursor-pointer rounded-xl py-2 text-xs hover:bg-slate-400/10 ' +
                       (current ? 'accent-soft-bg' : '')
                     }
                   >
@@ -402,7 +431,17 @@ export function LibraryView() {
                             : 'from-indigo-500 to-teal-500')
                         }
                       >
-                        {song.language === '待补充' ? '♪' : Array.from(song.language)[0]}
+                        {song.hasArchivedAudio && song.coverUrl ? (
+                          <img
+                            alt={song.title + '内嵌封面'}
+                            src={song.coverUrl}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : song.language === '待补充' ? (
+                          '♪'
+                        ) : (
+                          Array.from(song.language)[0]
+                        )}
                       </CoverPicker>
                       <div className="min-w-0">
                         <p
@@ -412,7 +451,14 @@ export function LibraryView() {
                           }
                           title={song.title}
                         >
-                          {song.title}
+                          <button
+                            type="button"
+                            className="block w-full truncate text-left"
+                            aria-label={'播放 ' + song.title}
+                            onClick={() => store.playSong(song.id)}
+                          >
+                            {song.title}
+                          </button>
                         </p>
                         <p className="truncate opacity-70 xl:hidden">
                           {song.language} · {song.artist} · {song.album}
@@ -431,8 +477,18 @@ export function LibraryView() {
                     >
                       {song.album}
                     </span>
-                    <span className="hidden truncate xl:block" title={song.language}>
+                    <span
+                      className="hidden truncate xl:block"
+                      title={
+                        song.languageInferred
+                          ? song.language + '（自动推测，可编辑）'
+                          : song.language
+                      }
+                    >
                       {song.language}
+                      {song.languageInferred && (
+                        <span className="accent-text ml-1 text-[10px]">推测</span>
+                      )}
                     </span>
                     <div className="col-start-2 row-start-2 flex flex-wrap gap-1 xl:col-auto xl:row-auto">
                       {song.moods.map((tag) => (
@@ -444,37 +500,32 @@ export function LibraryView() {
                         </span>
                       ))}
                     </div>
-                    <span
-                      className={
-                        'flex items-center gap-1 ' +
-                        (reviewed
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-amber-700 dark:text-amber-300')
-                      }
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                      {reviewed ? '已复核' : '待复核'}
-                    </span>
+                    {showReview && (
+                      <span
+                        className={
+                          'flex items-center gap-1 ' +
+                          (reviewed
+                            ? 'text-emerald-700 dark:text-emerald-300'
+                            : 'text-amber-700 dark:text-amber-300')
+                        }
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                        {reviewed ? '已复核' : '待复核'}
+                      </span>
+                    )}
                     <span className="hidden tabular-nums opacity-75 xl:block">
                       {formatDisplayTime(song.durationSec)}
                     </span>
-                    <div className="col-span-3 flex justify-end xl:col-auto xl:opacity-0 xl:group-hover:opacity-100 xl:group-focus-within:opacity-100">
+                    <div
+                      data-row-actions
+                      className="col-span-3 flex cursor-default items-center justify-end xl:col-auto"
+                    >
                       <IconButton
                         icon={Pencil}
                         label="编辑歌曲信息"
                         onClick={() => setEditing(song)}
                       />
-                      <IconButton
-                        icon={Play}
-                        label="播放"
-                        onClick={() => store.playSong(song.id)}
-                      />
-                      <IconButton
-                        icon={store.queue.includes(song.id) ? Check : ListPlus}
-                        label={store.queue.includes(song.id) ? '已入队' : '加入队列'}
-                        disabled={store.queue.includes(song.id)}
-                        onClick={() => store.addToQueue(song.id)}
-                      />
+
                       <IconButton
                         icon={FilePenLine}
                         label="校对歌词"
@@ -496,6 +547,20 @@ export function LibraryView() {
                             void store.removeSongFromLibrary(song.id);
                         }}
                       />
+                      <button
+                        type="button"
+                        aria-label={store.queue.includes(song.id) ? '已入队' : '加入队列'}
+                        title={store.queue.includes(song.id) ? '已入队' : '加入队列'}
+                        disabled={store.queue.includes(song.id)}
+                        onClick={() => store.addToQueue(song.id)}
+                        className="accent-text accent-soft-bg ml-1 flex h-11 w-11 items-center justify-center rounded-full transition hover:brightness-125 disabled:opacity-50"
+                      >
+                        {store.queue.includes(song.id) ? (
+                          <Check size={21} />
+                        ) : (
+                          <ListPlus size={24} />
+                        )}
+                      </button>
                     </div>
                   </li>
                 );

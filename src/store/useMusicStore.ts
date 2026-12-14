@@ -1,3 +1,5 @@
+import { detectLanguage } from '../utils/language';
+import { readAudioTags } from '../utils/audioTags';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { MOCK_SONGS, PLAYLIST_SHORTCUTS } from '../data/mockSongs';
@@ -202,19 +204,11 @@ export const useMusicStore = create<MusicStore>()(
         const target = state.songs.find((s) => s.id === songId);
         if (!target) return;
 
-        const queueChanged = !state.queue.includes(songId);
-        const nextQueue = queueChanged ? [...state.queue, songId] : state.queue;
-
-        if (state.playMode === 'shuffle') {
-          if (queueChanged || !isShuffleOrderInSync(nextQueue)) {
-            rebuildShuffleSession(nextQueue, songId);
-          } else {
-            shuffleSession.cursor = shuffleSession.order.indexOf(songId);
-          }
+        if (state.playMode === 'shuffle' && state.queue.includes(songId)) {
+          ensureShuffleSession(state.queue, songId);
         }
 
         set({
-          queue: nextQueue,
           currentSongId: songId,
           currentSong: target,
           isPlaying: true,
@@ -402,6 +396,7 @@ export const useMusicStore = create<MusicStore>()(
           !songs.some((item) => item.audioUrl === song.audioUrl)
         ) {
           URL.revokeObjectURL(song.audioUrl);
+          if (song.coverUrl?.startsWith('blob:')) URL.revokeObjectURL(song.coverUrl);
         }
         state.showToast('success', `已将《${song.title}》移出曲库`);
       },
@@ -430,7 +425,13 @@ export const useMusicStore = create<MusicStore>()(
 
       nextSong: (isAutoEnded = false) => {
         const state = get();
-        if (state.queue.length === 0) return;
+        if (
+          state.queue.length === 0 &&
+          !(isAutoEnded && state.playMode === 'single' && state.currentSongId)
+        ) {
+          if (isAutoEnded) set({ isPlaying: false, currentTime: 0 });
+          return;
+        }
 
         if (isAutoEnded && state.playMode === 'single' && state.currentSongId) {
           set({
@@ -549,7 +550,14 @@ export const useMusicStore = create<MusicStore>()(
         set((state) => {
           const nextSongs = state.songs.map((song) =>
             song.id === songId
-              ? { ...song, lrcRaw: newLrcRaw, lyricsStatus: 'reviewed' as const }
+              ? {
+                  ...song,
+                  ...(song.language === '待补充' || song.languageInferred
+                    ? detectLanguage('', newLrcRaw, song.title)
+                    : {}),
+                  lrcRaw: newLrcRaw,
+                  lyricsStatus: 'reviewed' as const,
+                }
               : song,
           );
           return {
@@ -813,7 +821,9 @@ export const useMusicStore = create<MusicStore>()(
               song.hasArchivedAudio ||
               (!song.isLocalBlob && !song.audioUrl.startsWith('blob:')),
           )
-          .map((song) => (song.hasArchivedAudio ? { ...song, audioUrl: '' } : song));
+          .map((song) =>
+            song.hasArchivedAudio ? { ...song, audioUrl: '', coverUrl: undefined } : song,
+          );
         const persistentIdSet = new Set(persistentSongs.map((s) => s.id));
         const persistentQueue = state.queue.filter((id) => persistentIdSet.has(id));
         const persistentCurrentId =
@@ -883,17 +893,39 @@ export async function restoreArchivedAudio() {
           store.get(song.id),
         );
         if (file) {
+          const tags = await readAudioTags(file);
           const legacy =
             song.artist === '未知歌手' &&
             song.album === '本地导入' &&
             song.language === '纯音乐';
-          return {
+          const original = {
             ...song,
             ...(legacy && {
               ...splitTitle(song.title),
               album: '待补充',
               language: '待补充' as const,
             }),
+          };
+          return {
+            ...original,
+            ...(original.language === '待补充'
+              ? detectLanguage(
+                  tags.language,
+                  original.lrcRaw || tags.lyrics,
+                  original.title,
+                )
+              : {}),
+            artist:
+              original.artist === '未知歌手' && tags.artist
+                ? tags.artist
+                : original.artist,
+            album:
+              (!original.album || ['本地导入', '待补充'].includes(original.album)) &&
+              tags.album
+                ? tags.album
+                : original.album,
+            year: original.year || tags.year || 0,
+            coverUrl: tags.cover ? URL.createObjectURL(tags.cover) : undefined,
             audioUrl: URL.createObjectURL(file),
           };
         }

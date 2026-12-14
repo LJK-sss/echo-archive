@@ -36,6 +36,8 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
             title,
             artist: String(values.get('artist')).trim() || '未知歌手',
             album: String(values.get('album')).trim() || '待补充',
+            year: Number(values.get('year')) || 0,
+            languageInferred: false,
             language: language.trim() || '待补充',
             moods: [...new Set([...tags, draft.trim()].filter(Boolean))],
           };
@@ -65,6 +67,18 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
             />
           </label>
         ))}
+        <label className="block text-sm">
+          发行年份
+          <input
+            type="number"
+            name="year"
+            min="1000"
+            max="9999"
+            defaultValue={song.year || ''}
+            placeholder="待补充"
+            className="mt-1 block w-full rounded-lg border border-slate-400/30 bg-transparent p-2"
+          />
+        </label>
         <fieldset>
           <legend className="mb-2 border-l-4 border-[var(--accent)] pl-2 text-sm font-bold">
             语种
@@ -84,7 +98,11 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
               <option key={lang} value={lang} />
             ))}
           </datalist>
-          <p className="mt-1 text-xs opacity-70">可直接输入其他语种</p>
+          <p className="mt-1 text-xs opacity-70">
+            {song.languageInferred
+              ? '语种由系统推测，可修改后保存确认'
+              : '可直接输入其他语种'}
+          </p>
         </fieldset>
         <fieldset className="flex flex-wrap gap-2">
           <legend className="mb-3 border-l-4 border-[var(--accent)] pl-2 text-sm font-bold">

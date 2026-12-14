@@ -25,6 +25,8 @@ test('imports audio first, supplements lyrics, and confirms duplicate titles', a
   await expect(page.getByLabel('LRC 歌词')).toHaveValue('[00:01.00]后来补充');
   await page.getByRole('button', { name: '保存歌词' }).click();
   await page.reload();
+  await expect(track).not.toContainText('已复核');
+  await page.getByLabel('显示复核状态列').click();
   await expect(track).toContainText('已复核');
   page.once('dialog', (dialog) => dialog.dismiss());
   await upload.setInputFiles('public/audio/song-01.wav');
@@ -70,7 +72,7 @@ test('restores imported audio and edited lyrics after reloading', async ({ page 
   await draft.fill(lyrics);
   await page.getByRole('button', { name: '保存歌词' }).click();
   await page.reload();
-  await track.getByRole('button', { name: '播放', exact: true }).click();
+  await track.getByRole('button', { name: /^播放 / }).click();
   await expect
     .poll(() =>
       page.locator('audio').evaluate((audio) => (audio as HTMLAudioElement).currentTime),
@@ -91,7 +93,7 @@ test('removes an archived track from the library and keeps it removed after relo
 }) => {
   await page.goto('/');
   const track = page.getByRole('listitem').filter({ hasText: '稻香' });
-  await track.getByRole('button', { name: '播放', exact: true }).click();
+  await track.getByRole('button', { name: /^播放 / }).click();
   const audio = page.locator('audio');
   await expect(audio).toHaveAttribute('src', '/audio/song-01.mp3');
   const remove = track.getByRole('button', { name: '移出曲库' });
@@ -131,9 +133,20 @@ test('filters the library, queues a track and plays audio', async ({ page }) => 
   const queuedTrack = page.getByRole('listitem').filter({
     has: page.getByText(title, { exact: true }),
   });
+  await queuedTrack.locator('span[title]').first().click();
+  await expect
+    .poll(() =>
+      page.locator('audio').evaluate((el) => (el as HTMLAudioElement).currentTime),
+    )
+    .toBeGreaterThan(0);
+  await expect(
+    queuedTrack.getByRole('button', { name: '加入队列', exact: true }),
+  ).toBeEnabled();
+  await page.getByLabel('显示复核状态列').click();
+  await expect(page.getByLabel('隐藏复核状态列')).toBeVisible();
   await queuedTrack.getByRole('button', { name: '加入队列', exact: true }).click();
   await expect(queuedTrack.getByRole('button', { name: '已入队' })).toBeDisabled();
-  await queuedTrack.getByRole('button', { name: '播放', exact: true }).click();
+  await queuedTrack.getByRole('button', { name: /^播放 / }).click();
   const audio = page.locator('audio');
   await expect(audio).toHaveCount(1);
   await expect
@@ -240,4 +253,43 @@ test('歌单增删改与曲库隔离', async ({ page }) => {
   await page.reload();
   await expect(page.getByLabel('编辑歌单 · 晨光')).toHaveCount(0);
   await expect(page.locator('main li').first()).toContainText('稻香');
+});
+
+test('跨分类选歌并保留隐藏的勾选', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByLabel('新建歌单').first().click();
+  const modal = page.getByRole('dialog');
+  const query = modal.getByLabel('搜索歌单曲目');
+  await query.fill('周杰伦 魔杰座');
+  await query.press('Enter');
+  await expect(modal.getByRole('checkbox')).toHaveCount(1);
+  await modal.getByText('全选当前', { exact: true }).click();
+  await query.clear();
+  await modal.getByLabel('语种').selectOption('日语');
+  await modal.getByLabel('情绪').selectOption('燃系');
+  await expect(modal.getByRole('checkbox')).toHaveCount(1);
+  await modal.getByText('全选当前', { exact: true }).click();
+  await modal.getByLabel('重置选歌筛选').click();
+  await modal.getByText('仅看已选').click();
+  await expect(modal.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('浏览器媒体暂停与恢复同步播放器图标', async ({ page }) => {
+  await page.goto('/');
+  const audio = page.locator('audio');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('播放').click();
+  await expect
+    .poll(() => audio.evaluate((el) => (el as HTMLAudioElement).currentTime))
+    .toBeGreaterThan(0);
+  await audio.evaluate((el) => (el as HTMLAudioElement).pause());
+  await expect(button('播放')).toBeVisible();
+  await audio.evaluate((el) => (el as HTMLAudioElement).play());
+  await expect(button('暂停')).toBeVisible();
+  await button('展开全屏沉浸式播放浮层').click();
+  await audio.evaluate((el) => (el as HTMLAudioElement).pause());
+  await expect(button('全屏播放')).toBeVisible();
 });

@@ -4,7 +4,7 @@ import {
   Maximize2,
   Pause,
   Play,
-  Repeat,
+  ArrowRight,
   Repeat1,
   Shuffle,
   SkipBack,
@@ -178,7 +178,7 @@ export function GlobalPlayer() {
   }, [isPlaying, setCurrentTime]);
 
   const ModeIcon =
-    playMode === 'single' ? Repeat1 : playMode === 'shuffle' ? Shuffle : Repeat;
+    playMode === 'single' ? Repeat1 : playMode === 'shuffle' ? Shuffle : ArrowRight;
   const modeMeta = PLAY_MODE_META[playMode];
   const showCoverImage = Boolean(currentSong?.coverUrl) && !coverLoadError;
 
@@ -200,11 +200,27 @@ export function GlobalPlayer() {
         onCanPlay={() => {
           setIsBuffering(false);
         }}
+        onPlay={(event) => {
+          const audio = event.currentTarget;
+          const state = useMusicStore.getState();
+          if (!audio.paused && state.currentSongId && !state.isPlaying) state.play();
+        }}
         onPlaying={() => {
           setIsBuffering(false);
           resetConsecutiveErrors();
         }}
-        onPause={() => {
+        onPause={(event) => {
+          const audio = event.currentTarget;
+          const state = useMusicStore.getState();
+          if (
+            audio.paused &&
+            !audio.ended &&
+            !audio.error &&
+            state.isPlaying &&
+            audio.getAttribute('src') === state.currentSong?.audioUrl
+          )
+            state.pause();
+
           setIsBuffering(false);
         }}
         onLoadedMetadata={(e) => {
