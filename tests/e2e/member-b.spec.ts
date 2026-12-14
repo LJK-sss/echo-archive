@@ -1,5 +1,115 @@
 import { expect, test } from '@playwright/test';
 
+test('imports audio first, supplements lyrics, and confirms duplicate titles', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const upload = page.getByLabel('导入本地音频和同名 LRC');
+  await upload.evaluate((element) => {
+    const files = new DataTransfer();
+    files.items.add(new File(['[00:00.00]歌词'], 'sample.lrc'));
+    (element as HTMLInputElement).files = files.files;
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page.getByText(/曲库需要音频文件/)).toBeVisible();
+  await upload.setInputFiles('public/audio/song-01.wav');
+  await expect(page.getByText(/建议同时选择同名/)).toBeVisible();
+  const track = page.getByRole('listitem').filter({ hasText: 'song-01' });
+  await track.getByRole('button', { name: '校对歌词' }).click();
+  await page.getByLabel('补充 LRC').evaluate((element) => {
+    const files = new DataTransfer();
+    files.items.add(new File(['[00:01.00]后来补充'], 'another.lrc'));
+    (element as HTMLInputElement).files = files.files;
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page.getByLabel('LRC 歌词')).toHaveValue('[00:01.00]后来补充');
+  await page.getByRole('button', { name: '保存歌词' }).click();
+  await page.reload();
+  await expect(track).toContainText('已复核');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await upload.setInputFiles('public/audio/song-01.wav');
+  await expect(upload).toBeEnabled();
+  await expect(track).toHaveCount(1);
+  page.once('dialog', (dialog) => dialog.accept());
+  await upload.setInputFiles('public/audio/song-01.wav');
+  await expect(track).toHaveCount(2);
+});
+
+test('groups the library and fits desktop and mobile widths', async ({ page }) => {
+  await page.goto('/');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole('button', { name: '按歌手查看' }).click();
+    await expect(page.getByRole('button', { name: '播放此歌手' }).first()).toBeVisible();
+    await page.getByRole('button', { name: '按专辑查看' }).click();
+    await expect(page.getByRole('button', { name: '播放此专辑' }).first()).toBeVisible();
+    await page.getByRole('button', { name: '歌曲列表' }).click();
+    const library = page.locator('section[aria-labelledby="library-title"]');
+    expect(
+      await library.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: 'test-results/library-' + width + '.png' });
+  }
+});
+
+test('restores imported audio and edited lyrics after reloading', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('导入本地音频和同名 LRC').evaluate(async (element) => {
+    const audio = await fetch('/audio/song-01.wav').then((response) => response.blob());
+    const files = new DataTransfer();
+    files.items.add(new File([audio], '归档测试.wav', { type: 'audio/wav' }));
+    files.items.add(new File(['[00:00.00]原词'], '归档测试.lrc'));
+    (element as HTMLInputElement).files = files.files;
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const track = page.getByRole('listitem').filter({ hasText: '归档测试' });
+  await track.getByRole('button', { name: '校对歌词' }).click();
+  const draft = page.getByRole('textbox', { name: 'LRC 歌词' });
+  const lyrics = '[00:00.00]已校对歌词';
+  await expect(draft).toHaveValue('[00:00.00]原词');
+  await draft.fill(lyrics);
+  await page.getByRole('button', { name: '保存歌词' }).click();
+  await page.reload();
+  await track.getByRole('button', { name: '播放', exact: true }).click();
+  await expect
+    .poll(() =>
+      page.locator('audio').evaluate((audio) => (audio as HTMLAudioElement).currentTime),
+    )
+    .toBeGreaterThan(0);
+  await track.getByRole('button', { name: '校对歌词' }).click();
+  await expect(draft).toHaveValue(lyrics);
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await track.getByRole('button', { name: '移出曲库' }).click();
+  await expect(track).toHaveCount(0);
+  await page.reload();
+  await expect(track).toHaveCount(0);
+});
+
+test('removes an archived track from the library and keeps it removed after reload', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const track = page.getByRole('listitem').filter({ hasText: '夏夜微风与便利店' });
+  await track.getByRole('button', { name: '播放', exact: true }).click();
+  const audio = page.locator('audio');
+  await expect(audio).toHaveAttribute('src', '/audio/song-01.wav');
+  const remove = track.getByRole('button', { name: '移出曲库' });
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await remove.click();
+  await expect(track).toBeVisible();
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await remove.click();
+  await expect(track).toHaveCount(0);
+  await expect(audio).not.toHaveAttribute('src', '/audio/song-01.wav');
+  await expect
+    .poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused))
+    .toBe(true);
+  await page.reload();
+  await expect(track).toHaveCount(0);
+});
+
 test('filters the library, queues a track and plays audio', async ({ page }) => {
   await page.goto('/');
   const search = page.getByRole('textbox', { name: '搜索歌曲' });
@@ -43,6 +153,10 @@ test('validates lyrics, saves a correction and exports it after reload', async (
   const revised = '[00:00.00]校对后的第一句\n[00:02.00]校对后的第二句';
   await draft.fill(revised);
   await editor.getByRole('button', { name: '保存歌词' }).click();
+  await expect(editor.getByRole('status')).toContainText('歌词已保存');
+  await draft.fill(revised + '改');
+  await expect(editor.getByRole('status')).toContainText('未保存');
+  await draft.fill(revised);
   await editor.getByRole('button', { name: '关闭' }).click();
   await expect(editor).toBeHidden();
   await page.reload();
@@ -51,4 +165,48 @@ test('validates lyrics, saves a correction and exports it after reload', async (
   const download = page.waitForEvent('download');
   await editor.getByRole('button', { name: '导出 LRC' }).click();
   expect((await download).suggestedFilename()).toBe('夏夜微风与便利店.lrc');
+});
+
+test('queues and removes only the selected tracks', async ({ page }) => {
+  await page.goto('/');
+  const rows = page.getByRole('region', { name: '歌曲列表' }).getByRole('listitem');
+  const count = await rows.count();
+  await rows.nth(3).getByRole('checkbox').check();
+  await rows.nth(4).getByRole('checkbox').check();
+  await page.getByRole('button', { name: '选中曲目加入队列' }).click();
+  await expect(rows.nth(4).getByRole('button', { name: '已入队' })).toBeDisabled();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: '移除选中曲目' }).click();
+  await expect(rows).toHaveCount(count - 2);
+  await expect(rows.first()).toContainText('夏夜微风与便利店');
+});
+
+test('custom metadata and covers survive reload', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('编辑歌曲信息').first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('语种').fill('法语');
+  await dialog.getByLabel('自定义情绪').fill('悠闲');
+  await dialog.getByText('保存信息').click();
+  const cover = page.getByLabel('更换封面 · 曲库');
+  await expect(cover).toBeEnabled();
+  await cover.evaluate(async (input) => {
+    const canvas = document.createElement('canvas');
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!)));
+    const files = new DataTransfer();
+    files.items.add(new File([blob], 'cover.png', { type: 'image/png' }));
+    (input as HTMLInputElement).files = files.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page.getByAltText('曲库封面')).toBeVisible();
+  await page.reload();
+  await expect(page.getByAltText('曲库封面')).toBeVisible();
+  await page.getByLabel('恢复默认封面 · 曲库').click();
+  await expect(page.getByAltText('曲库封面')).toHaveCount(0);
+  await page.getByRole('button', { name: '法语', exact: true }).click();
+  await page.getByRole('button', { name: '悠闲', exact: true }).click();
+  await page.getByText('按语种查看').click();
+  await expect(page.getByText('法语 · 1 首')).toBeVisible();
+  await page.getByRole('button', { name: /数据统计/ }).click();
+  await expect(page.getByText('悠闲', { exact: true })).toBeVisible();
 });

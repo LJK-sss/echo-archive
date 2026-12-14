@@ -1,0 +1,148 @@
+import { languages, moods } from './metadata';
+import { useEffect, useRef, useState } from 'react';
+import type { Song } from '../../types/music';
+import { useMusicStore } from '../../store/useMusicStore';
+
+export function TrackDetails({ song, close }: { song: Song; close: () => void }) {
+  const songs = useMusicStore((s) => s.songs);
+  const [draft, setDraft] = useState('');
+  const [language, setLanguage] = useState(song.language);
+  function addMood() {
+    if (draft.trim()) {
+      setTags([...new Set([...tags, draft.trim()])]);
+      setDraft('');
+    }
+  }
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [tags, setTags] = useState(song.moods);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      onCancel={close}
+      aria-label="编辑歌曲信息"
+      className="glass-modal w-[min(26rem,92vw)] rounded-3xl p-6 text-inherit backdrop:bg-black/60"
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const title = String(values.get('title')).trim();
+          if (!title) return;
+          const changes = {
+            title,
+            artist: String(values.get('artist')).trim() || '未知歌手',
+            album: String(values.get('album')).trim() || '待补充',
+            language: language.trim() || '待补充',
+            moods: [...new Set([...tags, draft.trim()].filter(Boolean))],
+          };
+          useMusicStore.setState((state) => {
+            const songs = state.songs.map((item) =>
+              item.id === song.id ? { ...item, ...changes } : item,
+            );
+            return {
+              songs,
+              currentSong: songs.find((item) => item.id === state.currentSongId) ?? null,
+            };
+          });
+          close();
+          useMusicStore.getState().showToast('success', '歌曲信息已保存');
+        }}
+      >
+        <h2 className="text-lg font-bold">编辑歌曲信息</h2>
+        {(['title', 'artist', 'album'] as const).map((key) => (
+          <label key={key} className="block text-sm">
+            {{ title: '歌名', artist: '歌手', album: '专辑' }[key]}
+            <input
+              className="mt-1 block w-full rounded-lg border border-slate-400/30 bg-transparent p-2"
+              name={key}
+              defaultValue={song[key]}
+              required={key === 'title'}
+              pattern={key === 'title' ? '.*\\S.*' : undefined}
+            />
+          </label>
+        ))}
+        <fieldset>
+          <legend className="mb-2 border-l-4 border-[var(--accent)] pl-2 text-sm font-bold">
+            语种
+          </legend>
+          <input
+            aria-label="语种"
+            list="languages"
+            value={language}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => setLanguage(e.target.value)}
+            maxLength={16}
+            placeholder="选择或填写语种"
+            className="w-full rounded-lg border border-slate-400/30 bg-transparent p-2 text-sm"
+          />
+          <datalist id="languages">
+            {[...new Set([...languages, ...songs.map((s) => s.language)])].map((lang) => (
+              <option key={lang} value={lang} />
+            ))}
+          </datalist>
+          <p className="mt-1 text-xs opacity-70">可直接输入其他语种</p>
+        </fieldset>
+        <fieldset className="flex flex-wrap gap-2">
+          <legend className="mb-3 border-l-4 border-[var(--accent)] pl-2 text-sm font-bold">
+            情绪标签
+          </legend>
+          {[...new Set([...moods, ...songs.flatMap((s) => s.moods), ...tags])].map(
+            (tag) => (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={tags.includes(tag)}
+                className="rounded-full bg-slate-400/15 px-3 py-1 text-xs aria-pressed:bg-[var(--accent)] aria-pressed:text-white"
+                onClick={() =>
+                  setTags(
+                    tags.includes(tag)
+                      ? tags.filter((item) => item !== tag)
+                      : [...tags, tag],
+                  )
+                }
+              >
+                {tag}
+              </button>
+            ),
+          )}
+          <div className="flex w-full gap-2 text-sm">
+            <input
+              aria-label="自定义情绪"
+              placeholder="输入其他情绪"
+              className="min-w-0 flex-1 rounded-lg border border-slate-400/30 bg-transparent p-2"
+              maxLength={16}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  addMood();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="accent-text font-bold"
+              disabled={!draft.trim()}
+              onClick={addMood}
+            >
+              添加
+            </button>
+          </div>
+        </fieldset>
+        <div className="flex justify-end gap-4 text-sm">
+          <button type="button" onClick={close}>
+            取消
+          </button>
+          <button className="accent-btn rounded-full px-5 py-2 text-white">
+            保存信息
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

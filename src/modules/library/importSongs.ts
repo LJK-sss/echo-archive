@@ -1,4 +1,6 @@
+import { splitTitle } from './metadata';
 import type { Song } from '../../types/music';
+import { accessArchivedAudio } from '../../utils/archivedAudio';
 import { parseLrc, serializeLrc } from '../../utils/lrc';
 
 function stem(file: File) {
@@ -18,7 +20,7 @@ async function readDuration(file: File): Promise<number> {
   }
 }
 
-export async function importSongs(files: File[]) {
+export async function importSongs(files: File[], existing: Song[]) {
   const lyricsFiles = new Map(
     files
       .filter((file) => /\.lrc$/i.test(file.name))
@@ -26,15 +28,25 @@ export async function importSongs(files: File[]) {
   );
   const audioFiles = files.filter(
     (file) =>
-      file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|flac|aac)$/i.test(file.name),
+      !/\.lrc$/i.test(file.name) &&
+      (file.type.startsWith('audio/') ||
+        /\.(mp3|wav|m4a|ogg|flac|aac)$/i.test(file.name)),
   );
   const songs: Song[] = [];
   const warnings: string[] = [];
+  const normalize = (value: string) => value.trim().normalize('NFKC').toLowerCase();
+  const titles = new Set(existing.map((song) => normalize(song.title)));
   for (const file of audioFiles) {
     if (file.size === 0) {
       warnings.push(`${file.name} 为空，已跳过`);
       continue;
     }
+    const { title, artist } = splitTitle(stem(file));
+    if (
+      titles.has(normalize(title)) &&
+      !window.confirm(`《${title}》已有同名归档，仍要保留两份吗？`)
+    )
+      continue;
     const lrc = lyricsFiles.get(stem(file).toLocaleLowerCase());
     let lrcRaw = '';
     if (lrc) {
@@ -45,14 +57,26 @@ export async function importSongs(files: File[]) {
         warnings.push(`${lrc.name} 读取失败`);
       }
     }
+    if (!lrcRaw)
+      warnings.push(
+        `《${title}》已按无歌词导入。建议同时选择同名 LRC，也可稍后在歌词工作台补充。`,
+      );
     const durationSec = await readDuration(file);
+    const id = crypto.randomUUID();
+    try {
+      await accessArchivedAudio('readwrite', (store) => store.put(file, id));
+    } catch {
+      warnings.push(`${file.name} 无法保存到浏览器，可能是存储空间不足`);
+      continue;
+    }
+    titles.add(normalize(title));
     songs.push({
-      id: crypto.randomUUID(),
-      title: stem(file),
-      artist: '未知歌手',
-      album: '本地导入',
+      id,
+      title,
+      artist,
+      album: '待补充',
       year: 0,
-      language: '纯音乐',
+      language: '待补充',
       moods: [],
       durationSec,
       coverGradient: 'from-indigo-500 to-slate-800',
@@ -67,8 +91,10 @@ export async function importSongs(files: File[]) {
       lyricsStatus: 'unreviewed',
       playCount: 0,
       isLocalBlob: true,
+      hasArchivedAudio: true,
     });
   }
-  if (!audioFiles.length) warnings.push('请选择音频文件，可同时选择同名 LRC');
+  if (!audioFiles.length)
+    warnings.push('曲库需要音频文件。单独补充 LRC 请打开对应歌曲的歌词工作台。');
   return { songs, warnings };
 }

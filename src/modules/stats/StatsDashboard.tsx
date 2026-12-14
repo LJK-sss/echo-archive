@@ -1,69 +1,133 @@
 import { useMusicStore } from '../../store/useMusicStore';
-
+import { Disc3, Headphones, Mic2, ListChecks } from 'lucide-react';
+const palette = ['#fb7185', '#a78bfa', '#38bdf8', '#2dd4bf', '#fbbf24'];
+function count(values: string[]) {
+  const totals = new Map<string, number>();
+  for (const value of values) totals.set(value, (totals.get(value) ?? 0) + 1);
+  return [...totals].sort((a, b) => b[1] - a[1]);
+}
+function Ranking({
+  title,
+  rows,
+  unit = '首',
+  offset = 0,
+}: {
+  title: string;
+  rows: [string, number][];
+  unit?: string;
+  offset?: number;
+}) {
+  const peak = rows[0]?.[1] || 1;
+  return (
+    <section className="glass-panel min-w-0 rounded-2xl p-5">
+      <h3 className="mb-4 flex items-center gap-2 font-bold">
+        <span className="h-4 w-1 rounded-full" style={{ background: palette[offset] }} />
+        {title}
+      </h3>
+      <ol className="max-h-64 space-y-3 overflow-auto pr-2 text-sm">
+        {rows.map(([name, n], i) => (
+          <li key={i}>
+            <div className="mb-1 flex justify-between gap-3">
+              <span className="truncate" title={name}>
+                {name}
+              </span>
+              <span className="shrink-0 text-xs tabular-nums opacity-80">
+                {n} {unit}
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-slate-400/15">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: (n / peak) * 100 + '%',
+                  background: palette[(i + offset) % palette.length],
+                }}
+              />
+            </div>
+          </li>
+        ))}
+      </ol>
+      {!rows.length && (
+        <p className="text-sm opacity-70">
+          {unit === '次' ? '还没有播放记录。' : '暂无分类数据'}
+        </p>
+      )}
+    </section>
+  );
+}
 export function StatsDashboard() {
   const songs = useMusicStore((s) => s.songs);
-  const reviewedCount = songs.filter((s) => s.lyricsStatus === 'reviewed').length;
-  const totalPlays = songs.reduce((sum, s) => sum + s.playCount, 0);
-  const topSongs = songs
-    .filter((song) => song.playCount > 0)
-    .sort((first, second) => second.playCount - first.playCount)
-    .slice(0, 5);
-  const languages = Array.from(new Set(songs.map((song) => song.language)));
-
+  const artists = count(songs.map((s) => s.artist).filter((a) => a !== '未知歌手'));
+  const plays = new Map<string, number>();
+  for (const s of songs)
+    if (s.artist !== '未知歌手' && s.playCount)
+      plays.set(s.artist, (plays.get(s.artist) ?? 0) + s.playCount);
+  const cards = [
+    ['归档总曲目', songs.length + ' 首', Disc3],
+    [
+      '已复核歌词',
+      songs.filter((s) => s.lyricsStatus === 'reviewed').length + ' / ' + songs.length,
+      ListChecks,
+    ],
+    ['累计播放次数', songs.reduce((sum, s) => sum + s.playCount, 0) + ' 次', Headphones],
+    ['收录歌手', artists.length + ' 位', Mic2],
+  ] as const;
   return (
     <section className="space-y-4">
-      <div className="glass-panel rounded-3xl p-6 sm:p-8">
+      <div className="glass-panel rounded-3xl p-5 sm:p-7">
         <h2 className="text-2xl font-extrabold tracking-tight">曲库归档洞察</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
-          <div className="glass-panel rounded-2xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">归档总曲目</div>
-            <div className="mt-1 text-2xl font-extrabold">{songs.length} 首</div>
-          </div>
-          <div className="glass-panel rounded-2xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">已复核歌词</div>
-            <div className="mt-1 text-2xl font-extrabold">
-              {reviewedCount} / {songs.length}
+        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {cards.map(([label, value, Icon], i) => (
+            <div
+              key={label}
+              className="rounded-2xl border border-slate-400/15 p-4"
+              style={{
+                background: 'linear-gradient(125deg,' + palette[i] + '20, transparent)',
+              }}
+            >
+              <div className="flex items-center gap-2 text-xs">
+                <Icon color={palette[i]} size={17} />
+                {label}
+              </div>
+              <strong className="mt-2 block text-xl tabular-nums sm:text-2xl">
+                {value}
+              </strong>
             </div>
-          </div>
-          <div className="glass-panel rounded-2xl p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">累计播放次数</div>
-            <div className="mt-1 text-2xl font-extrabold">{totalPlays} 次</div>
-          </div>
+          ))}
         </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <section className="glass-panel rounded-2xl p-5">
-          <h3 className="mb-3 font-bold">播放次数前五</h3>
-          {topSongs.length ? (
-            <ol className="space-y-2 text-sm">
-              {topSongs.map((song) => (
-                <li className="flex justify-between gap-3" key={song.id}>
-                  <span>{song.title}</span>
-                  <span className="shrink-0">{song.playCount} 次</span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="text-sm">还没有播放记录。</p>
+        <Ranking
+          title="播放次数前五"
+          unit="次"
+          rows={songs
+            .filter((s) => s.playCount > 0)
+            .sort((a, b) => b.playCount - a.playCount)
+            .slice(0, 5)
+            .map((s) => [s.title + ' · ' + s.artist, s.playCount])}
+        />
+        <Ranking
+          title="歌手播放排行"
+          unit="次"
+          offset={1}
+          rows={[...plays].sort((a, b) => b[1] - a[1])}
+        />
+        <Ranking title="语种分布" offset={2} rows={count(songs.map((s) => s.language))} />
+        <Ranking
+          title="情绪分布 · 可多选"
+          offset={3}
+          rows={count(songs.flatMap((s) => s.moods))}
+        />
+        <Ranking title="歌手收录曲数" offset={4} rows={artists} />
+        <Ranking
+          title="专辑收录曲数"
+          offset={1}
+          rows={count(
+            songs
+              .filter((s) => s.album !== '待补充')
+              .map((s) => s.album + ' · ' + s.artist),
           )}
-        </section>
-        <section className="glass-panel rounded-2xl p-5">
-          <h3 className="mb-3 font-bold">语种分布</h3>
-          {languages.length ? (
-            <ul className="space-y-2 text-sm">
-              {languages.map((language) => (
-                <li className="flex justify-between gap-3" key={language}>
-                  <span>{language}</span>
-                  <span>
-                    {songs.filter((song) => song.language === language).length} 首
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm">曲库暂无歌曲。</p>
-          )}
-        </section>
+        />
       </div>
     </section>
   );
