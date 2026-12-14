@@ -90,10 +90,10 @@ test('removes an archived track from the library and keeps it removed after relo
   page,
 }) => {
   await page.goto('/');
-  const track = page.getByRole('listitem').filter({ hasText: '夏夜微风与便利店' });
+  const track = page.getByRole('listitem').filter({ hasText: '稻香' });
   await track.getByRole('button', { name: '播放', exact: true }).click();
   const audio = page.locator('audio');
-  await expect(audio).toHaveAttribute('src', '/audio/song-01.wav');
+  await expect(audio).toHaveAttribute('src', '/audio/song-01.mp3');
   const remove = track.getByRole('button', { name: '移出曲库' });
   page.once('dialog', (dialog) => dialog.dismiss());
   await remove.click();
@@ -102,7 +102,7 @@ test('removes an archived track from the library and keeps it removed after relo
   page.once('dialog', (dialog) => dialog.accept());
   await remove.click();
   await expect(track).toHaveCount(0);
-  await expect(audio).not.toHaveAttribute('src', '/audio/song-01.wav');
+  await expect(audio).not.toHaveAttribute('src', '/audio/song-01.mp3');
   await expect
     .poll(() => audio.evaluate((element) => (element as HTMLAudioElement).paused))
     .toBe(true);
@@ -142,7 +142,7 @@ test('validates lyrics, saves a correction and exports it after reload', async (
   page,
 }) => {
   await page.goto('/');
-  const track = page.getByRole('listitem').filter({ hasText: '夏夜微风与便利店' });
+  const track = page.getByRole('listitem').filter({ hasText: '稻香' });
   await track.getByRole('button', { name: '校对歌词' }).click();
   const editor = page.getByRole('dialog', { name: '歌词工作台' });
   const draft = editor.getByRole('textbox', { name: 'LRC 歌词' });
@@ -164,7 +164,7 @@ test('validates lyrics, saves a correction and exports it after reload', async (
   await expect(draft).toHaveValue(revised);
   const download = page.waitForEvent('download');
   await editor.getByRole('button', { name: '导出 LRC' }).click();
-  expect((await download).suggestedFilename()).toBe('夏夜微风与便利店.lrc');
+  expect((await download).suggestedFilename()).toBe('稻香.lrc');
 });
 
 test('queues and removes only the selected tracks', async ({ page }) => {
@@ -178,7 +178,7 @@ test('queues and removes only the selected tracks', async ({ page }) => {
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: '移除选中曲目' }).click();
   await expect(rows).toHaveCount(count - 2);
-  await expect(rows.first()).toContainText('夏夜微风与便利店');
+  await expect(rows.first()).toContainText('稻香');
 });
 
 test('custom metadata and covers survive reload', async ({ page }) => {
