@@ -35,6 +35,7 @@ export const PRESET_SCENES: ScenePreset[] = [
 ];
 
 const LANGUAGE_SYNONYMS: Record<LanguageTag, string[]> = {
+  待补充: [],
   国语: ['国语', '中文', '华语', '普通话'],
   日语: ['日语', '日文', '日本', 'jpop', '二次元'],
   英语: ['英语', '英文', '欧美'],

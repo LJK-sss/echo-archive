@@ -127,6 +127,18 @@ describe('useMusicStore frozen contracts & boundaries', () => {
     expect(next.selectedMoods).toEqual(['深夜', '专注']);
   });
 
+  it('keeps an emptied library empty on rehydration', async () => {
+    const store = useMusicStore.getState();
+    for (const song of store.songs) store.removeSongFromLibrary(song.id);
+
+    await useMusicStore.persist.rehydrate();
+    const state = useMusicStore.getState();
+    expect(state.songs).toEqual([]);
+    expect(state.queue).toEqual([]);
+    expect(state.currentSong).toBeNull();
+    expect(state.isPlaying).toBe(false);
+  });
+
   it('keeps currentSong synced when updateSongLyrics runs', () => {
     const store = useMusicStore.getState();
     store.updateSongLyrics('song-01', '[00:00.00]已同步歌词');

@@ -1,3 +1,5 @@
+import { detectLanguage } from '../utils/language';
+import { readAudioTags } from '../utils/audioTags';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { MOCK_SONGS, PLAYLIST_SHORTCUTS } from '../data/mockSongs';
@@ -12,6 +14,8 @@ import type {
   ThemeMode,
 } from '../types/music';
 import { shiftLrcOffset } from '../utils/lrc';
+import { accessArchivedAudio } from '../utils/archivedAudio';
+import { splitTitle } from '../modules/library/metadata';
 
 function cloneInitialSongs(): Song[] {
   return MOCK_SONGS.map((song) => ({
@@ -43,6 +47,7 @@ function getInitialState(): MusicStoreState {
     theme: 'dark',
     stylePreset: 'auto',
     activeTab: 'library',
+    playlists: PLAYLIST_SHORTCUTS,
     activeShortcutId: 'all',
     statusFilter: 'all',
     searchQuery: '',
@@ -124,7 +129,8 @@ function rebuildShuffleSession(
     resetShuffleSession();
     return;
   }
-  const pinFirstId = currentSongId && queue.includes(currentSongId) ? currentSongId : null;
+  const pinFirstId =
+    currentSongId && queue.includes(currentSongId) ? currentSongId : null;
   shuffleSession.order = buildShuffleOrder(queue, { pinFirstId });
   shuffleSession.cursor = pinFirstId ? 0 : -1;
 }
@@ -198,19 +204,11 @@ export const useMusicStore = create<MusicStore>()(
         const target = state.songs.find((s) => s.id === songId);
         if (!target) return;
 
-        const queueChanged = !state.queue.includes(songId);
-        const nextQueue = queueChanged ? [...state.queue, songId] : state.queue;
-
-        if (state.playMode === 'shuffle') {
-          if (queueChanged || !isShuffleOrderInSync(nextQueue)) {
-            rebuildShuffleSession(nextQueue, songId);
-          } else {
-            shuffleSession.cursor = shuffleSession.order.indexOf(songId);
-          }
+        if (state.playMode === 'shuffle' && state.queue.includes(songId)) {
+          ensureShuffleSession(state.queue, songId);
         }
 
         set({
-          queue: nextQueue,
           currentSongId: songId,
           currentSong: target,
           isPlaying: true,
@@ -351,6 +349,58 @@ export const useMusicStore = create<MusicStore>()(
         state.showToast('success', `已成功导入 ${fresh.length} 首本地曲目`);
       },
 
+      removeSongFromLibrary: async (songId) => {
+        const song = get().songs.find((item) => item.id === songId);
+        if (!song) return;
+
+        if (!song.hasArchivedAudio && typeof indexedDB !== 'undefined')
+          void accessArchivedAudio('readwrite', (store) =>
+            store.delete('cover:track:' + songId),
+          ).catch(() => get().showToast('error', '封面清理失败'));
+        if (song.hasArchivedAudio) {
+          try {
+            await accessArchivedAudio('readwrite', (store) => {
+              store.delete('cover:track:' + songId);
+              return store.delete(songId);
+            });
+          } catch {
+            get().showToast('error', '无法移除已归档的音频，请重试。');
+            return;
+          }
+        }
+        const state = get();
+        const songs = state.songs.filter((item) => item.id !== songId);
+        const queue = state.queue.filter((id) => id !== songId);
+        const removesCurrent = state.currentSongId === songId;
+        const currentSongId = removesCurrent ? (queue[0] ?? null) : state.currentSongId;
+
+        set({
+          songs,
+          queue,
+          currentSongId,
+          currentSong: resolveCurrentSong(songs, currentSongId),
+          lyricsModalSongId:
+            state.lyricsModalSongId === songId ? null : state.lyricsModalSongId,
+          failedSongIds: state.failedSongIds.filter((id) => id !== songId),
+          ...(removesCurrent && {
+            isPlaying: false,
+            currentTime: 0,
+            seekVersion: state.seekVersion + 1,
+            isNowPlayingOpen: false,
+          }),
+        });
+
+        if (
+          song.isLocalBlob &&
+          song.audioUrl.startsWith('blob:') &&
+          !songs.some((item) => item.audioUrl === song.audioUrl)
+        ) {
+          URL.revokeObjectURL(song.audioUrl);
+          if (song.coverUrl?.startsWith('blob:')) URL.revokeObjectURL(song.coverUrl);
+        }
+        state.showToast('success', `已将《${song.title}》移出曲库`);
+      },
+
       togglePlay: () => {
         const state = get();
         if (state.isPlaying) {
@@ -375,7 +425,13 @@ export const useMusicStore = create<MusicStore>()(
 
       nextSong: (isAutoEnded = false) => {
         const state = get();
-        if (state.queue.length === 0) return;
+        if (
+          state.queue.length === 0 &&
+          !(isAutoEnded && state.playMode === 'single' && state.currentSongId)
+        ) {
+          if (isAutoEnded) set({ isPlaying: false, currentTime: 0 });
+          return;
+        }
 
         if (isAutoEnded && state.playMode === 'single' && state.currentSongId) {
           set({
@@ -391,7 +447,8 @@ export const useMusicStore = create<MusicStore>()(
           let nextCursor = shuffleSession.cursor + 1;
           if (nextCursor >= shuffleSession.order.length) {
             const lastPlayedId =
-              shuffleSession.order[shuffleSession.order.length - 1] ?? state.currentSongId;
+              shuffleSession.order[shuffleSession.order.length - 1] ??
+              state.currentSongId;
             shuffleSession.order = buildShuffleOrder(state.queue, {
               avoidFirstId: lastPlayedId,
             });
@@ -449,7 +506,8 @@ export const useMusicStore = create<MusicStore>()(
           ? state.queue.indexOf(state.currentSongId)
           : 0;
         const safeCurrentIndex = currentIndex >= 0 ? currentIndex : 0;
-        const prevIndex = (safeCurrentIndex - 1 + state.queue.length) % state.queue.length;
+        const prevIndex =
+          (safeCurrentIndex - 1 + state.queue.length) % state.queue.length;
         const prevId = state.queue[prevIndex];
         set({
           currentSongId: prevId,
@@ -492,7 +550,14 @@ export const useMusicStore = create<MusicStore>()(
         set((state) => {
           const nextSongs = state.songs.map((song) =>
             song.id === songId
-              ? { ...song, lrcRaw: newLrcRaw, lyricsStatus: 'reviewed' as const }
+              ? {
+                  ...song,
+                  ...(song.language === '待补充' || song.languageInferred
+                    ? detectLanguage('', newLrcRaw, song.title)
+                    : {}),
+                  lrcRaw: newLrcRaw,
+                  lyricsStatus: 'reviewed' as const,
+                }
               : song,
           );
           return {
@@ -545,10 +610,12 @@ export const useMusicStore = create<MusicStore>()(
 
       applyPlaylistShortcut: (shortcutId) => {
         const shortcut =
-          PLAYLIST_SHORTCUTS.find((s) => s.id === shortcutId) ?? PLAYLIST_SHORTCUTS[0];
+          get().playlists.find((s) => s.id === shortcutId) ?? PLAYLIST_SHORTCUTS[0];
         set({
           activeTab: 'library',
           activeShortcutId: shortcut.id,
+          searchQuery: '',
+          selectedLanguages: [],
           selectedMoods: [...shortcut.moods],
           statusFilter: shortcut.status,
         });
@@ -712,28 +779,29 @@ export const useMusicStore = create<MusicStore>()(
       migrate: (persistedState, version) => {
         const base = getInitialState();
         const incoming =
-          (persistedState as Partial<{
-            songs: Song[];
-            queue: string[];
-            currentSongId: string | null;
-            playMode: PlayMode;
-            volume: number;
-            theme: ThemeMode;
-            stylePreset: StylePreset;
-          }> | undefined) ?? {};
+          (persistedState as
+            | Partial<{
+                songs: Song[];
+                queue: string[];
+                currentSongId: string | null;
+                playMode: PlayMode;
+                volume: number;
+                theme: ThemeMode;
+                stylePreset: StylePreset;
+              }>
+            | undefined) ?? {};
         const fallbackCurrentId = base.currentSongId ?? '';
 
-        if (version < 2) {
-          // 曲库升级为真实 MP3 测试样本后，清空旧版合成 WAV 缓存并保留用户主题/音量偏好
-          return {
-            songs: base.songs,
-            queue: base.queue,
-            currentSongId: fallbackCurrentId,
-            playMode: incoming.playMode ?? base.playMode,
-            volume: typeof incoming.volume === 'number' ? incoming.volume : base.volume,
-            theme: incoming.theme ?? base.theme,
-            stylePreset: incoming.stylePreset ?? base.stylePreset,
-          };
+        if (version < 2 && Array.isArray(incoming.songs)) {
+          const existing = incoming.songs;
+          const additions = base.songs
+            .filter(
+              (song) =>
+                song.audioUrl.endsWith('.mp3') &&
+                !existing.some((old) => old.audioUrl === song.audioUrl),
+            )
+            .map((song) => ({ ...song, id: 'mp3-' + song.id }));
+          return { ...incoming, songs: [...existing, ...additions] };
         }
 
         return {
@@ -747,9 +815,15 @@ export const useMusicStore = create<MusicStore>()(
         };
       },
       partialize: (state) => {
-        const persistentSongs = state.songs.filter(
-          (song) => !song.isLocalBlob && !song.audioUrl.startsWith('blob:'),
-        );
+        const persistentSongs = state.songs
+          .filter(
+            (song) =>
+              song.hasArchivedAudio ||
+              (!song.isLocalBlob && !song.audioUrl.startsWith('blob:')),
+          )
+          .map((song) =>
+            song.hasArchivedAudio ? { ...song, audioUrl: '', coverUrl: undefined } : song,
+          );
         const persistentIdSet = new Set(persistentSongs.map((s) => s.id));
         const persistentQueue = state.queue.filter((id) => persistentIdSet.has(id));
         const persistentCurrentId =
@@ -758,6 +832,7 @@ export const useMusicStore = create<MusicStore>()(
             : (persistentQueue[0] ?? persistentSongs[0]?.id ?? null);
 
         return {
+          playlists: state.playlists,
           songs: persistentSongs,
           queue: persistentQueue,
           currentSongId: persistentCurrentId,
@@ -769,25 +844,14 @@ export const useMusicStore = create<MusicStore>()(
       },
       merge: (persistedState, currentState) => {
         const incoming = (persistedState as Partial<MusicStoreState> | undefined) ?? {};
-        const filteredSongs = Array.isArray(incoming.songs)
+        const safeSongs = Array.isArray(incoming.songs)
           ? incoming.songs.filter(
-              (song) => !song.isLocalBlob && !song.audioUrl.startsWith('blob:'),
+              (song) =>
+                song.hasArchivedAudio ||
+                (!song.isLocalBlob && !song.audioUrl.startsWith('blob:')),
             )
           : currentState.songs;
-        const mockCoverMap = new Map(
-          MOCK_SONGS.filter((s) => Boolean(s.coverUrl)).map((s) => [s.id, s.coverUrl]),
-        );
-        const safeSongs = (filteredSongs.length > 0 ? filteredSongs : currentState.songs).map(
-          (song) => {
-            if (!song.coverUrl) {
-              const defaultCover = mockCoverMap.get(song.id);
-              if (defaultCover) {
-                return { ...song, coverUrl: defaultCover };
-              }
-            }
-            return song;
-          },
-        );
+
         const safeIdSet = new Set(safeSongs.map((s) => s.id));
         const safeQueue = Array.isArray(incoming.queue)
           ? incoming.queue.filter((id) => safeIdSet.has(id))
@@ -816,3 +880,65 @@ export const useMusicStore = create<MusicStore>()(
     },
   ),
 );
+
+export async function restoreArchivedAudio() {
+  const state = useMusicStore.getState();
+  if (!state.songs.some((song) => song.hasArchivedAudio && !song.audioUrl)) return;
+  let unavailable = false;
+  const songs = await Promise.all(
+    state.songs.map(async (song) => {
+      if (!song.hasArchivedAudio || song.audioUrl) return song;
+      try {
+        const file = await accessArchivedAudio<Blob | undefined>('readonly', (store) =>
+          store.get(song.id),
+        );
+        if (file) {
+          const tags = await readAudioTags(file);
+          const legacy =
+            song.artist === '未知歌手' &&
+            song.album === '本地导入' &&
+            song.language === '纯音乐';
+          const original = {
+            ...song,
+            ...(legacy && {
+              ...splitTitle(song.title),
+              album: '待补充',
+              language: '待补充' as const,
+            }),
+          };
+          return {
+            ...original,
+            ...(original.language === '待补充'
+              ? detectLanguage(
+                  tags.language,
+                  original.lrcRaw || tags.lyrics,
+                  original.title,
+                )
+              : {}),
+            artist:
+              original.artist === '未知歌手' && tags.artist
+                ? tags.artist
+                : original.artist,
+            album:
+              (!original.album || ['本地导入', '待补充'].includes(original.album)) &&
+              tags.album
+                ? tags.album
+                : original.album,
+            year: original.year || tags.year || 0,
+            coverUrl: tags.cover ? URL.createObjectURL(tags.cover) : undefined,
+            audioUrl: URL.createObjectURL(file),
+          };
+        }
+      } catch {
+        // Retain the archive entry so a transient storage failure does not erase its lyrics.
+      }
+      unavailable = true;
+      return song;
+    }),
+  );
+  useMusicStore.setState({
+    songs,
+    currentSong: resolveCurrentSong(songs, state.currentSongId),
+  });
+  if (unavailable) state.showToast('warning', '部分归档音频暂时无法读取。');
+}

@@ -1,6 +1,6 @@
-export type LanguageTag = '国语' | '日语' | '英语' | '粤语' | '纯音乐';
+export type LanguageTag = string;
 
-export type MoodTag = '治愈' | '深夜' | '专注' | '轻快' | '燃系' | '怀旧' | '雨天';
+export type MoodTag = string;
 
 export type LyricsReviewStatus = 'reviewed' | 'unreviewed';
 
@@ -16,8 +16,7 @@ export type PlayMode = 'sequence' | 'single' | 'shuffle';
 
 export type StylePreset = 'auto' | 'crimson' | 'aurora' | 'emerald' | 'amber';
 
-export type PlaylistShortcutId =
-  'all' | 'late-focus' | 'rainy-heal' | 'unreviewed' | 'reviewed';
+export type PlaylistShortcutId = string;
 
 export interface SongAura {
   accent: string;
@@ -38,6 +37,7 @@ export interface Song {
   album: string;
   year: number;
   language: LanguageTag;
+  languageInferred?: boolean;
   moods: MoodTag[];
   durationSec: number;
   coverGradient: string;
@@ -50,8 +50,10 @@ export interface Song {
   lyricsStatus: LyricsReviewStatus;
   playCount: number;
   note?: string;
-  /** 本地通过 URL.createObjectURL 临时导入的音频标记，刷新后自动过滤防坏轨 */
+  /** 当前播放地址由浏览器为本地音频创建 */
   isLocalBlob?: boolean;
+  /** 音频已写入 IndexedDB，刷新后可以重新生成播放地址 */
+  hasArchivedAudio?: boolean;
   /** 仅用于演示音频加载失败自动跳过机制 */
   isDemoBrokenAudio?: boolean;
 }
@@ -91,6 +93,7 @@ export interface MusicStoreState {
   theme: ThemeMode;
   stylePreset: StylePreset;
   activeTab: NavTab;
+  playlists: import('../data/mockSongs').PlaylistShortcutOption[];
   activeShortcutId: PlaylistShortcutId;
   statusFilter: LyricsStatusFilter;
   searchQuery: string;
@@ -118,6 +121,7 @@ export interface MusicStoreActions {
   removeFromQueue: (songId: string) => void;
   clearQueue: () => void;
   addImportedSongs: (songs: Song[]) => void;
+  removeSongFromLibrary: (songId: string) => Promise<void>;
   togglePlay: () => void;
   setIsPlaying: (playing: boolean) => void;
   setCurrentTime: (timeSec: number, triggerSeek?: boolean) => void;

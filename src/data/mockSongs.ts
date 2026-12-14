@@ -16,6 +16,7 @@ export interface StylePresetOption {
 
 export interface PlaylistShortcutOption {
   id: PlaylistShortcutId;
+  songIds?: string[];
   name: string;
   badge: string;
   gradient: string;

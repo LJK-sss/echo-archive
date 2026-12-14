@@ -5,7 +5,7 @@ import {
   Music2,
   Pause,
   Play,
-  Repeat,
+  ArrowRight,
   Repeat1,
   Shuffle,
   SkipBack,
@@ -179,7 +179,7 @@ export function NowPlayingOverlay() {
   if (!isNowPlayingOpen || !currentSong) return null;
 
   const ModeIcon =
-    playMode === 'single' ? Repeat1 : playMode === 'shuffle' ? Shuffle : Repeat;
+    playMode === 'single' ? Repeat1 : playMode === 'shuffle' ? Shuffle : ArrowRight;
   const modeMeta = PLAY_MODE_META[playMode];
   const showCoverImage = Boolean(currentSong.coverUrl) && !coverLoadError;
 
