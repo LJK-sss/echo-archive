@@ -32,7 +32,7 @@ test('validates lyrics, saves a correction and exports it after reload', async (
   page,
 }) => {
   await page.goto('/');
-  const track = page.getByRole('listitem').filter({ hasText: '夏夜微风与便利店' });
+  const track = page.getByRole('listitem').filter({ hasText: '稻香' });
   await track.getByRole('button', { name: '校对歌词' }).click();
   const editor = page.getByRole('dialog', { name: '歌词工作台' });
   const draft = editor.getByRole('textbox', { name: 'LRC 歌词' });
@@ -50,5 +50,5 @@ test('validates lyrics, saves a correction and exports it after reload', async (
   await expect(draft).toHaveValue(revised);
   const download = page.waitForEvent('download');
   await editor.getByRole('button', { name: '导出 LRC' }).click();
-  expect((await download).suggestedFilename()).toBe('夏夜微风与便利店.lrc');
+  expect((await download).suggestedFilename()).toBe('稻香.lrc');
 });
