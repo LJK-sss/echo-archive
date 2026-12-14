@@ -16,8 +16,7 @@ export type PlayMode = 'sequence' | 'single' | 'shuffle';
 
 export type StylePreset = 'auto' | 'crimson' | 'aurora' | 'emerald' | 'amber';
 
-export type PlaylistShortcutId =
-  'all' | 'late-focus' | 'rainy-heal' | 'unreviewed' | 'reviewed';
+export type PlaylistShortcutId = string;
 
 export interface SongAura {
   accent: string;
@@ -93,6 +92,7 @@ export interface MusicStoreState {
   theme: ThemeMode;
   stylePreset: StylePreset;
   activeTab: NavTab;
+  playlists: import('../data/mockSongs').PlaylistShortcutOption[];
   activeShortcutId: PlaylistShortcutId;
   statusFilter: LyricsStatusFilter;
   searchQuery: string;

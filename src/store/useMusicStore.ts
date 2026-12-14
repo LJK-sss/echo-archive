@@ -45,6 +45,7 @@ function getInitialState(): MusicStoreState {
     theme: 'dark',
     stylePreset: 'auto',
     activeTab: 'library',
+    playlists: PLAYLIST_SHORTCUTS,
     activeShortcutId: 'all',
     statusFilter: 'all',
     searchQuery: '',
@@ -126,7 +127,8 @@ function rebuildShuffleSession(
     resetShuffleSession();
     return;
   }
-  const pinFirstId = currentSongId && queue.includes(currentSongId) ? currentSongId : null;
+  const pinFirstId =
+    currentSongId && queue.includes(currentSongId) ? currentSongId : null;
   shuffleSession.order = buildShuffleOrder(queue, { pinFirstId });
   shuffleSession.cursor = pinFirstId ? 0 : -1;
 }
@@ -444,7 +446,8 @@ export const useMusicStore = create<MusicStore>()(
           let nextCursor = shuffleSession.cursor + 1;
           if (nextCursor >= shuffleSession.order.length) {
             const lastPlayedId =
-              shuffleSession.order[shuffleSession.order.length - 1] ?? state.currentSongId;
+              shuffleSession.order[shuffleSession.order.length - 1] ??
+              state.currentSongId;
             shuffleSession.order = buildShuffleOrder(state.queue, {
               avoidFirstId: lastPlayedId,
             });
@@ -502,7 +505,8 @@ export const useMusicStore = create<MusicStore>()(
           ? state.queue.indexOf(state.currentSongId)
           : 0;
         const safeCurrentIndex = currentIndex >= 0 ? currentIndex : 0;
-        const prevIndex = (safeCurrentIndex - 1 + state.queue.length) % state.queue.length;
+        const prevIndex =
+          (safeCurrentIndex - 1 + state.queue.length) % state.queue.length;
         const prevId = state.queue[prevIndex];
         set({
           currentSongId: prevId,
@@ -598,10 +602,12 @@ export const useMusicStore = create<MusicStore>()(
 
       applyPlaylistShortcut: (shortcutId) => {
         const shortcut =
-          PLAYLIST_SHORTCUTS.find((s) => s.id === shortcutId) ?? PLAYLIST_SHORTCUTS[0];
+          get().playlists.find((s) => s.id === shortcutId) ?? PLAYLIST_SHORTCUTS[0];
         set({
           activeTab: 'library',
           activeShortcutId: shortcut.id,
+          searchQuery: '',
+          selectedLanguages: [],
           selectedMoods: [...shortcut.moods],
           statusFilter: shortcut.status,
         });
@@ -765,22 +771,30 @@ export const useMusicStore = create<MusicStore>()(
       migrate: (persistedState, version) => {
         const base = getInitialState();
         const incoming =
-          (persistedState as Partial<{
-            songs: Song[];
-            queue: string[];
-            currentSongId: string | null;
-            playMode: PlayMode;
-            volume: number;
-            theme: ThemeMode;
-            stylePreset: StylePreset;
-          }> | undefined) ?? {};
+          (persistedState as
+            | Partial<{
+                songs: Song[];
+                queue: string[];
+                currentSongId: string | null;
+                playMode: PlayMode;
+                volume: number;
+                theme: ThemeMode;
+                stylePreset: StylePreset;
+              }>
+            | undefined) ?? {};
         const fallbackCurrentId = base.currentSongId ?? '';
 
-        if(version<2 && Array.isArray(incoming.songs)){
- const existing = incoming.songs
- const additions=base.songs.filter(song=>song.audioUrl.endsWith('.mp3')&&!existing.some(old=>old.audioUrl===song.audioUrl)).map(song=>({...song,id:'mp3-'+song.id}))
- return {...incoming,songs:[...existing,...additions]}
- }
+        if (version < 2 && Array.isArray(incoming.songs)) {
+          const existing = incoming.songs;
+          const additions = base.songs
+            .filter(
+              (song) =>
+                song.audioUrl.endsWith('.mp3') &&
+                !existing.some((old) => old.audioUrl === song.audioUrl),
+            )
+            .map((song) => ({ ...song, id: 'mp3-' + song.id }));
+          return { ...incoming, songs: [...existing, ...additions] };
+        }
 
         return {
           songs: Array.isArray(incoming.songs) ? incoming.songs : base.songs,
@@ -808,6 +822,7 @@ export const useMusicStore = create<MusicStore>()(
             : (persistentQueue[0] ?? persistentSongs[0]?.id ?? null);
 
         return {
+          playlists: state.playlists,
           songs: persistentSongs,
           queue: persistentQueue,
           currentSongId: persistentCurrentId,

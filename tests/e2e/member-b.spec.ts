@@ -118,6 +118,9 @@ test('filters the library, queues a track and plays audio', async ({ page }) => 
   await page.getByRole('button', { name: '重置筛选' }).click();
   await expect(search).toHaveValue('');
 
+  await search.fill('稻香');
+  await page.getByText('播放全部', { exact: true }).first().click();
+  await search.clear();
   const availableTrack = page
     .getByRole('listitem')
     .filter({
@@ -209,4 +212,32 @@ test('custom metadata and covers survive reload', async ({ page }) => {
   await expect(page.getByText('法语 · 1 首')).toBeVisible();
   await page.getByRole('button', { name: /数据统计/ }).click();
   await expect(page.getByText('悠闲', { exact: true })).toBeVisible();
+});
+
+test('歌单增删改与曲库隔离', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByLabel('新建歌单').first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('歌单名称').fill('晚风');
+  await dialog.getByRole('checkbox').first().check();
+  await dialog.getByText('保存歌单').click();
+  await expect(page.locator('main li')).toHaveCount(1);
+  await page.reload();
+  await page.getByLabel('编辑歌单 · 晚风').first().click();
+  await dialog.getByLabel('歌单名称').fill('晨光');
+  await dialog.getByRole('checkbox').nth(1).check();
+  await dialog.getByText('保存歌单').click();
+  await expect(page.locator('main li')).toHaveCount(2);
+  await page.getByText('播放全部', { exact: true }).first().click();
+  await expect
+    .poll(() =>
+      page.locator('audio').evaluate((el) => (el as HTMLAudioElement).currentTime),
+    )
+    .toBeGreaterThan(0);
+  page.once('dialog', (d) => d.accept());
+  await page.getByLabel('删除歌单 · 晨光').first().click();
+  await page.reload();
+  await expect(page.getByLabel('编辑歌单 · 晨光')).toHaveCount(0);
+  await expect(page.locator('main li').first()).toContainText('稻香');
 });

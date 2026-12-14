@@ -20,6 +20,7 @@ export function LibraryView() {
       queue: state.queue,
       currentSongId: state.currentSongId,
       playQueue: state.playQueue,
+      playlists: state.playlists,
       activeShortcutId: state.activeShortcutId,
       searchQuery: state.searchQuery,
       searchMode: state.searchMode,
@@ -46,7 +47,11 @@ export function LibraryView() {
   const [view, setView] = useState<'list' | 'album' | 'artist' | 'language'>('list');
   const [editing, setEditing] = useState<Song | null>(null);
   const [notice, setNotice] = useState('');
+  const shortcut =
+    store.playlists.find((p) => p.id === store.activeShortcutId) ?? PLAYLIST_SHORTCUTS[0];
+  const members = shortcut.songIds ? new Set(shortcut.songIds) : null;
   const songs = store.songs.filter((song) => {
+    if (members && !members.has(song.id)) return false;
     const fields = [
       song.title,
       song.artist,
@@ -98,9 +103,6 @@ export function LibraryView() {
     }
   }
 
-  const shortcut =
-    PLAYLIST_SHORTCUTS.find((item) => item.id === store.activeShortcutId) ??
-    PLAYLIST_SHORTCUTS[0];
   const groups = new Map<string, Song[]>();
   for (const song of songs) {
     const key = view === 'list' ? '全部' : song[view];
@@ -503,9 +505,11 @@ export function LibraryView() {
         ))}
         {!songs.length && (
           <p role="status" className="p-6 text-sm">
-            {store.songs.length
-              ? '未找到歌曲，请修改关键词或重置筛选。'
-              : '曲库为空，可以导入本地音频。'}
+            {members?.size === 0
+              ? '歌单为空，点击侧栏的编辑图标添加歌曲。'
+              : store.songs.length
+                ? '未找到歌曲，请修改关键词或重置筛选。'
+                : '曲库为空，可以导入本地音频。'}
           </p>
         )}
       </section>

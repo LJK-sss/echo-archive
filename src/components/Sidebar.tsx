@@ -7,7 +7,12 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { PLAYLIST_SHORTCUTS, STYLE_PRESETS } from '../data/mockSongs';
+import { PlaylistEditor } from './PlaylistEditor';
+import { useState } from 'react';
+import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { IconButton } from '../modules/IconButton';
+import { accessArchivedAudio } from '../utils/archivedAudio';
+import { type PlaylistShortcutOption, STYLE_PRESETS } from '../data/mockSongs';
 import { useMusicStore } from '../store/useMusicStore';
 import type { NavTab } from '../types/music';
 
@@ -26,6 +31,8 @@ interface SidebarProps {
 
 export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProps) {
   const activeTab = useMusicStore((s) => s.activeTab);
+  const playlists = useMusicStore((s) => s.playlists);
+  const [editing, setEditing] = useState<PlaylistShortcutOption | null>(null);
   const activeShortcutId = useMusicStore((s) => s.activeShortcutId);
   const theme = useMusicStore((s) => s.theme);
   const stylePreset = useMusicStore((s) => s.stylePreset);
@@ -136,32 +143,85 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
           <div>
             <div className="mb-2 flex items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <span>创建的歌单</span>
-              <span className="rounded bg-black/10 px-1.5 py-0.5 text-[10px] dark:bg-white/10">
-                {PLAYLIST_SHORTCUTS.length}
-              </span>
+              <IconButton
+                label="新建歌单"
+                icon={Plus}
+                onClick={() =>
+                  setEditing({
+                    id: crypto.randomUUID(),
+                    name: '',
+                    gradient: 'from-indigo-500 to-fuchsia-500',
+                    badge: '自建歌单',
+                    moods: [],
+                    status: 'all',
+                    songIds: [],
+                  })
+                }
+              />
+              {editing && (
+                <PlaylistEditor
+                  playlist={editing}
+                  close={() => setEditing(null)}
+                  onSaved={onCloseMobile}
+                />
+              )}
             </div>
             <div className="space-y-1">
-              {PLAYLIST_SHORTCUTS.map((sc) => {
+              {playlists.map((sc) => {
                 const active = activeTab === 'library' && activeShortcutId === sc.id;
                 return (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    onClick={() => {
-                      applyPlaylistShortcut(sc.id);
-                      onCloseMobile();
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs transition ${
-                      active
-                        ? 'bg-black/10 font-semibold text-slate-900 dark:bg-white/15 dark:text-white'
-                        : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
-                    }`}
-                  >
-                    <span
-                      className={`h-4 w-4 shrink-0 rounded bg-gradient-to-br ${sc.gradient}`}
-                    />
-                    <span className="truncate">{sc.name}</span>
-                  </button>
+                  <div key={sc.id} className="flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        applyPlaylistShortcut(sc.id);
+                        onCloseMobile();
+                      }}
+                      className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs transition ${
+                        active
+                          ? 'bg-black/10 font-semibold text-slate-900 dark:bg-white/15 dark:text-white'
+                          : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      <span
+                        className={`h-4 w-4 shrink-0 rounded bg-gradient-to-br ${sc.gradient}`}
+                      />
+                      <span className="truncate">{sc.name}</span>
+                    </button>
+                    {sc.id !== 'all' && (
+                      <>
+                        <IconButton
+                          label={'编辑歌单 · ' + sc.name}
+                          icon={Pencil}
+                          onClick={() => setEditing(sc)}
+                        />
+                        <IconButton
+                          label={'删除歌单 · ' + sc.name}
+                          icon={Trash2}
+                          danger
+                          onClick={() => {
+                            if (
+                              !confirm(
+                                '删除歌单《' + sc.name + '》？曲库中的歌曲会保留。',
+                              )
+                            )
+                              return;
+                            if (activeShortcutId === sc.id) applyPlaylistShortcut('all');
+                            useMusicStore.setState({
+                              playlists: playlists.filter((p) => p.id !== sc.id),
+                            });
+                            void accessArchivedAudio('readwrite', (store) =>
+                              store.delete('cover:playlist:' + sc.id),
+                            ).catch(() =>
+                              useMusicStore
+                                .getState()
+                                .showToast('error', '歌单封面清理失败'),
+                            );
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -223,7 +283,9 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
                         : 'border-transparent bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/15'
                     }`}
                   >
-                    <span className={`h-3.5 w-3.5 rounded-full shadow-sm ${preset.dotClass}`} />
+                    <span
+                      className={`h-3.5 w-3.5 rounded-full shadow-sm ${preset.dotClass}`}
+                    />
                   </button>
                 );
               })}
