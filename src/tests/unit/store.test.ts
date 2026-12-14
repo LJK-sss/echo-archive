@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MOCK_SONGS } from '../../data/mockSongs';
 import { useMusicStore } from '../../store/useMusicStore';
+import { validateLrcRaw } from '../../utils/lrc';
 
 describe('useMusicStore frozen contracts & boundaries', () => {
   beforeEach(() => {
@@ -8,12 +9,14 @@ describe('useMusicStore frozen contracts & boundaries', () => {
     useMusicStore.getState().resetStoreForTest();
   });
 
-  it('initializes with dark glass theme, sequence playMode, full 10-song demo queue paused on song-01', () => {
+  it('initializes with dark glass theme, sequence playMode, full demo queue paused on song-01', () => {
     const state = useMusicStore.getState();
     expect(state.theme).toBe('dark');
     expect(state.stylePreset).toBe('auto');
     expect(state.playMode).toBe('sequence');
-    expect(state.songs).toHaveLength(10);
+    expect(state.songs).toHaveLength(MOCK_SONGS.length);
+    expect(state.songs.length).toBe(6);
+    expect(state.songs.every((s) => validateLrcRaw(s.lrcRaw).valid)).toBe(true);
     expect(state.queue).toEqual(MOCK_SONGS.map((s) => s.id));
     expect(state.currentSongId).toBe(state.queue[0]);
     expect(state.currentSong?.id).toBe('song-01');

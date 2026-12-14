@@ -41,6 +41,7 @@ export interface Song {
   moods: MoodTag[];
   durationSec: number;
   coverGradient: string;
+  coverUrl?: string;
   aura: SongAura;
   audioUrl: string;
   lrcRaw: string;
