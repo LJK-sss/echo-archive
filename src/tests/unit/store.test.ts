@@ -8,13 +8,33 @@ describe('useMusicStore frozen contracts & boundaries', () => {
     useMusicStore.getState().resetStoreForTest();
   });
 
-  it('initializes with dark glass theme, sequence playMode, currentSong, and 10 mock songs', () => {
+  it('initializes with dark glass theme, sequence playMode, full 10-song demo queue paused on song-01', () => {
     const state = useMusicStore.getState();
     expect(state.theme).toBe('dark');
     expect(state.stylePreset).toBe('auto');
     expect(state.playMode).toBe('sequence');
-    expect(state.currentSong?.id).toBe('song-01');
     expect(state.songs).toHaveLength(10);
+    expect(state.queue).toEqual(MOCK_SONGS.map((s) => s.id));
+    expect(state.currentSongId).toBe(state.queue[0]);
+    expect(state.currentSong?.id).toBe('song-01');
+    expect(state.isPlaying).toBe(false);
+    expect(state.consecutiveErrorCount).toBe(0);
+  });
+
+  it('supports setNowPlayingOpen and reloadDemoQueue recovery', () => {
+    const store = useMusicStore.getState();
+    store.setNowPlayingOpen(true);
+    expect(useMusicStore.getState().isNowPlayingOpen).toBe(true);
+    store.setNowPlayingOpen(false);
+    expect(useMusicStore.getState().isNowPlayingOpen).toBe(false);
+
+    store.clearQueue();
+    expect(useMusicStore.getState().queue).toEqual([]);
+    store.reloadDemoQueue();
+    const restored = useMusicStore.getState();
+    expect(restored.queue).toEqual(MOCK_SONGS.map((s) => s.id));
+    expect(restored.currentSongId).toBe('song-01');
+    expect(restored.isPlaying).toBe(false);
   });
 
   it('supports single-<audio> actions: play, pause, seek, and loadTrackPaused', () => {
@@ -113,7 +133,7 @@ describe('useMusicStore frozen contracts & boundaries', () => {
     expect(next.currentSong?.lyricsStatus).toBe('reviewed');
   });
 
-  it('auto-skips broken audio and stops if all songs in queue fail', () => {
+  it('auto-skips broken audio and trips circuit breaker after more than 3 consecutive errors', () => {
     const store = useMusicStore.getState();
     store.playQueue(['song-10', 'song-01']);
 
@@ -124,5 +144,25 @@ describe('useMusicStore frozen contracts & boundaries', () => {
     store.handleAudioError('song-01');
     expect(useMusicStore.getState().isPlaying).toBe(false);
     expect(useMusicStore.getState().failedSongIds).toEqual(['song-10', 'song-01']);
+
+    // 验证连续失败超过 3 首时的熔断保护（第 5 首仍正常但应停止自动跳过）
+    store.playQueue(['song-01', 'song-02', 'song-03', 'song-04', 'song-05']);
+    useMusicStore.getState().handleAudioError('song-01'); // 1 -> song-02
+    useMusicStore.getState().handleAudioError('song-02'); // 2 -> song-03
+    useMusicStore.getState().handleAudioError('song-03'); // 3 -> song-04
+    expect(useMusicStore.getState().isPlaying).toBe(true);
+    expect(useMusicStore.getState().currentSongId).toBe('song-04');
+
+    useMusicStore.getState().handleAudioError('song-04'); // 4 (>3) -> 熔断停止
+    const tripped = useMusicStore.getState();
+    expect(tripped.isPlaying).toBe(false);
+    expect(tripped.consecutiveErrorCount).toBe(4);
+    const lastToast = tripped.toasts[tripped.toasts.length - 1];
+    expect(lastToast?.type).toBe('error');
+    expect(lastToast?.message).toContain('连续超过 3 首');
+
+    // 播放成功后重置连续失败计数
+    tripped.resetConsecutiveErrors();
+    expect(useMusicStore.getState().consecutiveErrorCount).toBe(0);
   });
 });

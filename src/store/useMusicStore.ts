@@ -26,10 +26,11 @@ function resolveCurrentSong(songs: Song[], currentSongId: string | null): Song |
 
 function getInitialState(): MusicStoreState {
   const songs = cloneInitialSongs();
-  const currentSongId = 'song-01';
+  const queue = songs.map((song) => song.id);
+  const currentSongId = queue[0] ?? null;
   return {
     songs,
-    queue: ['song-01', 'song-02', 'song-03'],
+    queue,
     currentSongId,
     currentSong: resolveCurrentSong(songs, currentSongId),
     isPlaying: false,
@@ -50,6 +51,7 @@ function getInitialState(): MusicStoreState {
     isNowPlayingOpen: false,
     toasts: [],
     failedSongIds: [],
+    consecutiveErrorCount: 0,
   };
 }
 
@@ -75,6 +77,7 @@ export const useMusicStore = create<MusicStore>()(
         set({
           isPlaying: true,
           currentSong: resolveCurrentSong(state.songs, state.currentSongId),
+          consecutiveErrorCount: 0,
         });
       },
 
@@ -100,6 +103,7 @@ export const useMusicStore = create<MusicStore>()(
           currentTime: 0,
           seekVersion: state.seekVersion + 1,
           failedSongIds: state.failedSongIds.filter((id) => id !== targetSong.id),
+          consecutiveErrorCount: 0,
         });
       },
 
@@ -120,6 +124,7 @@ export const useMusicStore = create<MusicStore>()(
           currentTime: 0,
           seekVersion: state.seekVersion + 1,
           failedSongIds: state.failedSongIds.filter((id) => id !== songId),
+          consecutiveErrorCount: 0,
         });
       },
 
@@ -140,6 +145,7 @@ export const useMusicStore = create<MusicStore>()(
           currentTime: 0,
           seekVersion: state.seekVersion + 1,
           failedSongIds: [],
+          consecutiveErrorCount: 0,
         });
       },
 
@@ -209,6 +215,7 @@ export const useMusicStore = create<MusicStore>()(
           isPlaying: false,
           currentTime: 0,
           failedSongIds: [],
+          consecutiveErrorCount: 0,
         });
       },
 
@@ -442,6 +449,34 @@ export const useMusicStore = create<MusicStore>()(
 
       closeNowPlaying: () => set({ isNowPlayingOpen: false }),
 
+      setNowPlayingOpen: (open) => set({ isNowPlayingOpen: open }),
+
+      reloadDemoQueue: () => {
+        const state = get();
+        const existingIdSet = new Set(state.songs.map((s) => s.id));
+        const demoIds = MOCK_SONGS.map((s) => s.id).filter((id) => existingIdSet.has(id));
+        const restoredQueue =
+          demoIds.length > 0 ? demoIds : state.songs.map((song) => song.id);
+        if (restoredQueue.length === 0) return;
+
+        const keepCurrent =
+          state.currentSongId && restoredQueue.includes(state.currentSongId);
+        const nextCurrentId = keepCurrent ? state.currentSongId : restoredQueue[0];
+
+        set({
+          queue: restoredQueue,
+          currentSongId: nextCurrentId,
+          currentSong: resolveCurrentSong(state.songs, nextCurrentId),
+          isPlaying: keepCurrent ? state.isPlaying : false,
+          currentTime: keepCurrent ? state.currentTime : 0,
+          failedSongIds: [],
+          consecutiveErrorCount: 0,
+        });
+        state.showToast('success', `已重新载入全部 ${restoredQueue.length} 首演示曲目`);
+      },
+
+      resetConsecutiveErrors: () => set({ consecutiveErrorCount: 0 }),
+
       showToast: (type, message) => {
         const id = makeToastId();
         set((state) => ({
@@ -457,17 +492,39 @@ export const useMusicStore = create<MusicStore>()(
       handleAudioError: (songId) => {
         const state = get();
         const failedSong = state.songs.find((s) => s.id === songId);
+        const nextConsecutive = state.consecutiveErrorCount + 1;
         const updatedFailed = state.failedSongIds.includes(songId)
           ? state.failedSongIds
           : [...state.failedSongIds, songId];
 
-        const nextValidId = state.queue.find(
-          (id) => id !== songId && !updatedFailed.includes(id),
-        );
+        if (nextConsecutive > 3) {
+          set({
+            failedSongIds: updatedFailed,
+            consecutiveErrorCount: nextConsecutive,
+            isPlaying: false,
+          });
+          state.showToast('error', '连续超过 3 首音轨加载失败，已触发熔断并停止播放');
+          return;
+        }
+
+        const currentIndex = state.queue.indexOf(songId);
+        const total = state.queue.length;
+        let nextValidId: string | undefined;
+        if (total > 0) {
+          const start = currentIndex >= 0 ? currentIndex + 1 : 0;
+          for (let offset = 0; offset < total; offset += 1) {
+            const candidate = state.queue[(start + offset) % total];
+            if (candidate !== songId && !updatedFailed.includes(candidate)) {
+              nextValidId = candidate;
+              break;
+            }
+          }
+        }
 
         if (!nextValidId) {
           set({
             failedSongIds: updatedFailed,
+            consecutiveErrorCount: nextConsecutive,
             isPlaying: false,
           });
           state.showToast(
@@ -480,6 +537,7 @@ export const useMusicStore = create<MusicStore>()(
         const nextSongObj = state.songs.find((s) => s.id === nextValidId) ?? null;
         set({
           failedSongIds: updatedFailed,
+          consecutiveErrorCount: nextConsecutive,
           currentSongId: nextValidId,
           currentSong: nextSongObj,
           currentTime: 0,
