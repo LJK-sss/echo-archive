@@ -17,11 +17,7 @@ export type PlayMode = 'sequence' | 'single' | 'shuffle';
 export type StylePreset = 'auto' | 'crimson' | 'aurora' | 'emerald' | 'amber';
 
 export type PlaylistShortcutId =
-  | 'all'
-  | 'late-focus'
-  | 'rainy-heal'
-  | 'unreviewed'
-  | 'reviewed';
+  'all' | 'late-focus' | 'rainy-heal' | 'unreviewed' | 'reviewed';
 
 export interface SongAura {
   accent: string;
@@ -104,6 +100,7 @@ export interface MusicStoreState {
   isNowPlayingOpen: boolean;
   toasts: ToastItem[];
   failedSongIds: string[];
+  consecutiveErrorCount: number;
 }
 
 export interface MusicStoreActions {
@@ -146,6 +143,9 @@ export interface MusicStoreActions {
   closeLyricsModal: () => void;
   openNowPlaying: () => void;
   closeNowPlaying: () => void;
+  setNowPlayingOpen: (open: boolean) => void;
+  reloadDemoQueue: () => void;
+  resetConsecutiveErrors: () => void;
   showToast: (type: ToastItem['type'], message: string) => void;
   dismissToast: (id: string) => void;
   handleAudioError: (songId: string) => void;
