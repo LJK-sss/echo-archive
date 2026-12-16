@@ -82,3 +82,12 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - 48abde1 已合并 A 的自动对轴、后端及目录素材。后续将 MultiTrackCanvas 的主题切换重绘依赖移至调度 effect，消除 ESLint 冗余依赖提示。新分支与真实上游的关系见上文。之后多次 git fetch 仍失败，按 NEXT 第 1 步处理。
 - ESLint 无报错，44 个 Vitest 测试、19 个隔离 Chrome Playwright 测试通过。Vite 构建含 tsc --noEmit 通过。全仓 format:check 报 54 个文件，含历史文件，未做大范围改写。曾有一次浏览器验证被自动审批额度阻断，后续已完成合并版回归。浏览器测试中的付费模型使用模拟响应。公开 Yellow / Coldplay 查询在 Apple 目录匹配到 Parachutes，MusicBrainz 曾返回 503。未再次触发真实付费增强。
 - 另用独立 Chrome 在阻断健康检查时打开自动对轴并找到后端设置入口，页面含主 audio 及 A 的隐藏人声试听 audio。未完成 GPU 真任务、线上公开地址、生产付费 API 或真实多设备联调。先做 NEXT 2.1–2.3。当前资料不支持声称线上已包含 B 的所有本地功能。
+
+## 2026-12-16 第二轮：2.1–2.3 联调与模拟对轴验证
+
+- 分支 `integration/local-align-feedback`（HEAD a4d8bc4）之上新增两个 e2e 文件，**未提交、未推送**：`tests/e2e/ab-integration.spec.ts`、`tests/e2e/align-mock.spec.ts`。GitHub API 确认远端 main 仍为 b6fb207；`git fetch` 与 `-c http.sslBackend=openssl` 均因网络中断失败，本地仍保留 99843d5 合成快照，真实祖先未重建。
+- 2.1 隔离 Chrome（channel chrome，dev 服务 http://127.0.0.1:5180）新增 e2e 通过：导入 ab-alpha / ab-beta 短音频与同名 LRC，核对 IndexedDB 里两首 ID 唯一、队列尾部按入队顺序追加且原 6 首演示曲顺序不变；歌词工作台改一句并保存，弹窗保持打开，导出 LRC 文本与写回内容一致；刷新后歌词、队列、ID 不变；全屏浮层切歌不串字幕；对轴页整体平移 +0.5s 后写回只改 alpha（[00:01.00] / [00:02.50]），beta 的 lrcRaw 逐字不变。截图与导出文件在 `test-results/ab-integration/`。
+- 2.2 本机 127.0.0.1:8765 无 align-backend，未做真实 GPU 任务。离线模式页面显示「本地引擎离线（仅手动模式）」，手动平移与写回仍可用（截图 04）。模拟任务：`align-mock.spec.ts` 用 `page.route` 拦截 8765，覆盖 /health 通过、提交、轮询 queued→aligning→postprocessing→completed、写回曲库、撤销回对齐前、取消任务，全部通过；**仅为模拟响应，不等于真实 GPU 结果**。截图在 `test-results/align-mock/`。
+- 2.3 线上部署：GitHub 仓库 homepage 字段为 https://echo-archive-eight.vercel.app，但本环境网络经代理无法访问 vercel.app（curl CONNECT 502、WebFetch fetch failed），主页及 /api/mood、/api/organize、/api/dj 的状态码、Content-Type、JSON 均未实测；该地址是否为答辩入口也需与 A 确认。
+- 回归：ESLint、typecheck、44 条 Vitest、构建（`--outDir dist/merged-preview`，preview.config.ts 保留）通过；Chrome Playwright 共 21 条通过（原 19 条 + 新增 2 条）。首轮并行跑 20 条时 `listening.spec.ts` 第 1 条失败一次，单跑与整仓重跑均通过，按偶发记录，根因未定位。
+- 下一步：在可访问公网的设备补做 2.3 三接口验收；网络恢复后按 NEXT 第 1 步重建真实 main 祖先；2.4 低负担冒烟测试需用户本人在独立浏览器完成。
