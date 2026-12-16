@@ -14,7 +14,8 @@ if str(ROOT) not in sys.path:
 
 
 def main() -> None:
-    host = os.environ.get("ALIGN_HOST", "127.0.0.1")
+    default_host = "127.0.0.1" if os.name == "nt" else "0.0.0.0"
+    host = os.environ.get("ALIGN_HOST", default_host)
     port = int(os.environ.get("ALIGN_PORT", "8765"))
     uvicorn.run("server.app:app", host=host, port=port, reload=False, log_level="info")
 
