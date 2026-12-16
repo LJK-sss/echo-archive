@@ -115,6 +115,25 @@ PY
 echo "[FFmpeg] ✅ 运行时路径: $FFMPEG_SHIM_PATH"
 export PATH="$ALIGN_CACHE_DIR/bin:$PATH"
 
+# 3.6 若已上传离线 UniDic 词典到 models/unidic/dicdir，自动链接到 unidic 包目录（防国内 AWS S3 下载失败）
+if [ -d "$BACKEND_DIR/models/unidic/dicdir" ]; then
+  python - <<'PY'
+import os, pathlib, unidic
+
+target = pathlib.Path(unidic.DICDIR)
+src = pathlib.Path(os.environ["BACKEND_DIR"]) / "models" / "unidic" / "dicdir" if "BACKEND_DIR" in os.environ else pathlib.Path("models/unidic/dicdir").resolve()
+if not (target / "sys.dic").is_file() and src.is_dir():
+    if target.exists() or target.is_symlink():
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif not any(target.iterdir()):
+            target.rmdir()
+    if not target.exists():
+        target.symlink_to(src, target_is_directory=True)
+        print(f"[UniDic] ✅ 已自动链接离线日语词典: {target} -> {src}")
+PY
+fi
+
 FAST_MODEL="${SEP_MODEL_FAST:-Kim_Vocal_2.onnx}"
 if [ -f "$SEPARATOR_MODEL_DIR/$FAST_MODEL" ]; then
   echo "[Separator] ✅ 已就绪: $SEPARATOR_MODEL_DIR/$FAST_MODEL"

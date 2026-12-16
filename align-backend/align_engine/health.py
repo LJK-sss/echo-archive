@@ -30,6 +30,14 @@ EN_CREDIT_RE = re.compile(
     r"^(written\s+by|produced\s+by|composed\s+by|arranged\s+by|lyrics?\s+by|mixed\s+by|mastered\s+by|recorded\s+by|vocals?\s+by|performed\s+by|music\s+by|lyricist|composer|arranger|producer|copyright|all\s+rights\s+reserved|©|℗)\b",
     re.IGNORECASE,
 )
+# Leading duet/chorus speaker tags (e.g. 男： / 女: / 合： / 合唱： / 男声： / 女声： / 齐唱： / 【男】 / (女) / 【合】)
+SPEAKER_PREFIX_RE = re.compile(
+    r"^(?:"
+    r"(?:男女合|男合|女合|男声|女声|合唱|齐唱|男|女|合)\s*[:：]\s*"
+    r"|"
+    r"[【\[（(]\s*(?:男女合|男合|女合|男声|女声|合唱|齐唱|男|女|合)\s*[】\]）)]\s*"
+    r")"
+)
 
 
 @dataclass
@@ -37,12 +45,14 @@ class PreparedLyricLine:
     sungText: str
     translation: Optional[str] = None
     anchorSec: Optional[float] = None
+    speakerPrefix: Optional[str] = None
 
     @property
     def displayText(self) -> str:
+        base = f"{self.speakerPrefix or ''}{self.sungText}"
         if self.translation:
-            return f"{self.sungText} / {self.translation}"
-        return self.sungText
+            return f"{base} / {self.translation}"
+        return base
 
 
 @dataclass
@@ -53,6 +63,7 @@ class PreprocessedInfo:
     translationsStrippedCount: int
     bilingualMode: str = "none"  # "none" | "inline" | "interleaved" | "mixed"
     lrcAnchorCount: int = 0
+    speakerPrefixesStrippedCount: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -121,6 +132,22 @@ def is_credit_line(text: str) -> bool:
     if not s:
         return False
     return bool(ZH_CREDIT_RE.match(s) or EN_CREDIT_RE.match(s))
+
+
+def extract_speaker_prefix(text: str) -> Tuple[Optional[str], str]:
+    """
+    Extract leading duet/chorus speaker prefix (e.g. '男：', '女:', '合：', '合唱：',
+    '男声：', '女声：', '齐唱：', '【男】', '(男)', '【女】', '【合】') without
+    touching ordinary colons inside lyric sentences.
+    Returns (prefix_or_None, remaining_sung_text).
+    """
+    m = SPEAKER_PREFIX_RE.match(text)
+    if not m:
+        return None, text
+    rest = text[m.end() :].strip()
+    if not rest:
+        return None, text
+    return m.group(0), rest
 
 
 def _is_zh_translation_candidate(text: str) -> bool:
@@ -227,17 +254,21 @@ def preprocess_lyrics(
 
     inline_stripped = 0
     interleaved_stripped = 0
+    speaker_prefixes_stripped = 0
 
-    # Step 3: Inline bilingual split
-    staged: List[Tuple[Optional[float], str, Optional[str]]] = []
+    # Step 3: Speaker prefix extraction & inline bilingual split
+    staged: List[Tuple[Optional[float], Optional[str], str, Optional[str]]] = []
     for ts_sec, text in filtered_entries:
+        speaker_prefix, body = extract_speaker_prefix(text)
+        if speaker_prefix is not None:
+            speaker_prefixes_stripped += 1
         if strip_bilingual:
-            sung, trans = _split_inline_bilingual(text)
+            sung, trans = _split_inline_bilingual(body)
             if trans is not None:
                 inline_stripped += 1
-            staged.append((ts_sec, sung, trans))
+            staged.append((ts_sec, speaker_prefix, sung, trans))
         else:
-            staged.append((ts_sec, text, None))
+            staged.append((ts_sec, speaker_prefix, body, None))
 
     # Step 4: Interleaved foreign + Chinese translation detection
     prepared: List[PreparedLyricLine] = []
@@ -247,13 +278,13 @@ def preprocess_lyrics(
         adjacent_pairs = 0
         idx = 0
         while idx < len(staged):
-            _ts, sung, trans = staged[idx]
+            _ts, _spk, sung, trans = staged[idx]
             if trans is None:
                 is_f = _is_foreign_vocal_line(sung)
                 is_z = _is_zh_translation_candidate(sung)
                 if is_f:
                     unpaired_foreign += 1
-                    if idx + 1 < len(staged) and staged[idx + 1][2] is None and _is_zh_translation_candidate(staged[idx + 1][1]):
+                    if idx + 1 < len(staged) and staged[idx + 1][3] is None and _is_zh_translation_candidate(staged[idx + 1][2]):
                         adjacent_pairs += 1
                 elif is_z:
                     unpaired_zh += 1
@@ -280,38 +311,44 @@ def preprocess_lyrics(
         if is_interleaved_bilingual:
             i = 0
             while i < len(staged):
-                ts_sec, sung, trans = staged[i]
+                ts_sec, spk, sung, trans = staged[i]
                 if (
                     trans is None
                     and _is_foreign_vocal_line(sung)
                     and i + 1 < len(staged)
-                    and staged[i + 1][2] is None
-                    and _is_zh_translation_candidate(staged[i + 1][1])
+                    and staged[i + 1][3] is None
+                    and _is_zh_translation_candidate(staged[i + 1][2])
                 ):
                     anchor_sec = ts_sec if ts_sec is not None else staged[i + 1][0]
                     prepared.append(
                         PreparedLyricLine(
                             sungText=sung,
-                            translation=staged[i + 1][1],
+                            translation=staged[i + 1][2],
                             anchorSec=anchor_sec,
+                            speakerPrefix=spk,
                         )
                     )
                     interleaved_stripped += 1
                     i += 2
                 else:
                     prepared.append(
-                        PreparedLyricLine(sungText=sung, translation=trans, anchorSec=ts_sec)
+                        PreparedLyricLine(
+                            sungText=sung,
+                            translation=trans,
+                            anchorSec=ts_sec,
+                            speakerPrefix=spk,
+                        )
                     )
                     i += 1
         else:
             prepared = [
-                PreparedLyricLine(sungText=s, translation=t, anchorSec=ts)
-                for ts, s, t in staged
+                PreparedLyricLine(sungText=s, translation=t, anchorSec=ts, speakerPrefix=spk)
+                for ts, spk, s, t in staged
             ]
     else:
         prepared = [
-            PreparedLyricLine(sungText=s, translation=t, anchorSec=ts)
-            for ts, s, t in staged
+            PreparedLyricLine(sungText=s, translation=t, anchorSec=ts, speakerPrefix=spk)
+            for ts, spk, s, t in staged
         ]
 
     if inline_stripped > 0 and interleaved_stripped > 0:
@@ -331,6 +368,7 @@ def preprocess_lyrics(
         translationsStrippedCount=inline_stripped + interleaved_stripped,
         bilingualMode=bilingual_mode,
         lrcAnchorCount=lrc_anchor_count,
+        speakerPrefixesStrippedCount=speaker_prefixes_stripped,
     )
     return prepared, info
 
