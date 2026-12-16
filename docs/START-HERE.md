@@ -23,9 +23,11 @@ git diff --stat
 git diff --cached --stat
 ~~~
 
-本地分支 integration/local-align-feedback。B 原分支 integration/playlist-preview 基线 1ea6eab，B 本地功能检查点 b2f7920。2026-12-16 GitHub main 为 b6fb207fe181cf415bba370a3e4b88d3e8e72788，较基线领先 3 个提交，A 的自动对轴在 main。Git 直连重置及超时，改用 GitHub 连接器 compare_commits 和 fetch_file，逐一核对 36 个 Git blob SHA，基于 1ea6eab 生成本地快照分支 snapshot/main-b6fb207，提交 99843d5。三方合并提交 48abde1。后续本地提交包含交接及微调。
+**当前工作分支为 `integration/review-alignment`**（2026-12-16 晚恢复网络后按 NEXT 第 1 步重建，基于真实 `origin/main` 38aa340，已解除 upstream 追踪防止误推到 main）。旧分支 `integration/local-align-feedback` 与 `snapshot/main-b6fb207` 仅作保留，不再使用。
 
-**重要** 快照只保留文件内容，缺少远程提交祖先和作者历史。本地 origin/main 可能仍是 d2b7a9d。不要直接发布快照分支，不要将快照计作 B 的代码贡献。按 NEXT.md 第 1 步恢复干净历史。未推送、未开新 PR、未合并远端 main、未重新部署。用户此次仅授权本地合并。未经用户明确要求，不向搭档发消息，不推送，不合并远端，不动生产。
+历史说明：B 原分支 integration/playlist-preview 基线 1ea6eab，B 本地功能检查点 b2f7920。2026-12-16 白天曾因 Git 直连失败，用 GitHub 连接器核对 36 个 blob 基于 1ea6eab 生成本地快照 99843d5 并三方合并为 48abde1。晚间 `git fetch origin` 恢复，远端 main 已到 38aa340（在 b6fb207 上再加一个 Colab cloudflared 提交），遂在真实 main 上新建分支、只 cherry-pick B 与交接提交（b2f7920、a4d8bc4、4b7611e），不再包含 99843d5 与 48abde1，快照不再出现在历史中。
+
+**注意** 未推送、未开新 PR、未合并远端 main、未重新部署。未经用户明确要求，不向搭档发消息，不推送，不动生产。`snapshot/main-b6fb207` 不要当作 B 的贡献或发布来源。
 
 ## 从零启动与验证
 
@@ -91,3 +93,11 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - 2.3 线上部署：GitHub 仓库 homepage 字段为 https://echo-archive-eight.vercel.app，但本环境网络经代理无法访问 vercel.app（curl CONNECT 502、WebFetch fetch failed），主页及 /api/mood、/api/organize、/api/dj 的状态码、Content-Type、JSON 均未实测；该地址是否为答辩入口也需与 A 确认。
 - 回归：ESLint、typecheck、44 条 Vitest、构建（`--outDir dist/merged-preview`，preview.config.ts 保留）通过；Chrome Playwright 共 21 条通过（原 19 条 + 新增 2 条）。首轮并行跑 20 条时 `listening.spec.ts` 第 1 条失败一次，单跑与整仓重跑均通过，按偶发记录，根因未定位。
 - 下一步：在可访问公网的设备补做 2.3 三接口验收；网络恢复后按 NEXT 第 1 步重建真实 main 祖先；2.4 低负担冒烟测试需用户本人在独立浏览器完成。
+
+## 2026-12-16 第三轮：网络恢复，NEXT 第 1 步完成（真实主线历史）
+
+- `git ls-remote origin` 与 `git fetch origin` 恢复可用，远端 main 前进到 `38aa340`（`fix(align-backend): default cloudflared to http2 on Colab`，父提交即 b6fb207）。本地 `origin/main` 已更新为 38aa340。
+- 按 NEXT 第 1 步重建：新分支 `integration/review-alignment` 直接基于真实 `origin/main`（38aa340），只 cherry-pick `b2f7920`（B 检查点 → d56a8b1）、`a4d8bc4`（交接与画布依赖修复 → 29192f6）、`4b7611e`（本轮两个 e2e → 040a720）。未挑选 99843d5 / 48abde1；`git log` 已无合成快照提交，`b6fb207` 为真实 commit 且 `origin/main` 是新分支祖先。已解除新分支 upstream，避免误推 origin/main。旧分支 `integration/local-align-feedback` 与 `snapshot/main-b6fb207` 原样保留。
+- 与旧分支树差异仅 `align-backend/colab_launch.py`（+8 行），即 38aa340 带来的改动，属预期；B 与文档内容一致。
+- 在新分支重新回归：ESLint、typecheck、44 条 Vitest、构建（dist/merged-preview）、Chrome Playwright 21 条全部通过。
+- 2.3 仍受阻：`https://echo-archive-eight.vercel.app` 经当前代理返回 000/502，改用本机 VPN 后再补测。
