@@ -30,17 +30,27 @@ echo "  ALIGN_CACHE_DIR     : $ALIGN_CACHE_DIR"
 echo "  LISTEN              : $ALIGN_HOST:$ALIGN_PORT"
 echo "===================================================================="
 
-# 2. 检查并安装系统 ffmpeg
+# 2. 检查并安装系统 ffmpeg（若系统包管理器不可用，后续将自动使用 imageio-ffmpeg shim）
 if command -v ffmpeg >/dev/null 2>&1; then
   echo "[FFmpeg] ✅ 已就绪: $(command -v ffmpeg)"
 else
   echo "[FFmpeg] 未检测到系统 ffmpeg，正在尝试安装..."
-  if [ "$(id -u)" -eq 0 ]; then
-    apt-get update -qq && apt-get install -y -qq ffmpeg
-  elif command -v sudo >/dev/null 2>&1; then
-    sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+  if command -v apt-get >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get update -qq && apt-get install -y -qq ffmpeg || true
+    elif command -v sudo >/dev/null 2>&1; then
+      sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg || true
+    fi
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q ffmpeg || true
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q ffmpeg || true
+  fi
+
+  if command -v ffmpeg >/dev/null 2>&1; then
+    echo "[FFmpeg] ✅ 安装成功: $(command -v ffmpeg)"
   else
-    echo "[FFmpeg] ⚠️ 无 root/sudo 权限，将回退使用 imageio-ffmpeg 内置二进制。"
+    echo "[FFmpeg] ⚠️ 系统源未安装 ffmpeg，将自动使用 imageio-ffmpeg 内置二进制。"
   fi
 fi
 
@@ -96,6 +106,15 @@ PY
   echo "[Whisper] ✅ 下载完成。"
 fi
 
+# 3.5 确保 ffmpeg（系统或 imageio-ffmpeg shim）在 PATH 中可用
+FFMPEG_SHIM_PATH="$(python - <<'PY'
+from align_engine.config import AlignConfig
+print(AlignConfig().ensure_ffmpeg_on_path())
+PY
+)"
+echo "[FFmpeg] ✅ 运行时路径: $FFMPEG_SHIM_PATH"
+export PATH="$ALIGN_CACHE_DIR/bin:$PATH"
+
 FAST_MODEL="${SEP_MODEL_FAST:-Kim_Vocal_2.onnx}"
 if [ -f "$SEPARATOR_MODEL_DIR/$FAST_MODEL" ]; then
   echo "[Separator] ✅ 已就绪: $SEPARATOR_MODEL_DIR/$FAST_MODEL"
@@ -103,8 +122,10 @@ else
   echo "[Separator] 正在预下载人声分离模型 $FAST_MODEL 到 $SEPARATOR_MODEL_DIR ..."
   python - <<'PY'
 import os
+from align_engine.config import AlignConfig
 from audio_separator.separator import Separator
 
+AlignConfig().ensure_ffmpeg_on_path()
 sep = Separator(model_file_dir=os.environ["SEPARATOR_MODEL_DIR"])
 sep.load_model(model_filename=os.environ.get("SEP_MODEL_FAST", "Kim_Vocal_2.onnx"))
 PY
