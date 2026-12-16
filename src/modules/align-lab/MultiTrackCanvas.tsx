@@ -755,7 +755,6 @@ export function MultiTrackCanvas({
     loudnessTrack.vocalRmsFrames,
     showVocalOverlay,
     theme,
-    stylePreset,
   ]);
 
   const scheduleCanvasDraw = useCallback(() => {
@@ -825,7 +824,7 @@ export function MultiTrackCanvas({
 
   useEffect(() => {
     scheduleCanvasDraw();
-  }, [scheduleCanvasDraw, totalWidth]);
+  }, [scheduleCanvasDraw, totalWidth, stylePreset]);
 
   // Cancel all pending RAFs and global window pointer listeners on unmount
   useEffect(() => {

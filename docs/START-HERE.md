@@ -1,0 +1,84 @@
+# EchoArchive 接手指南｜成员 B
+
+更新于 2026-12-16。先读本页和 [执行清单](NEXT.md)，再看具体代码。后续每轮在本页末尾追加日期、分支、改动、真实验证、未通过项和下一步。不要只依赖聊天记忆。
+
+## 先认清项目
+
+双人 Web 期末大作业，目标是能演示、能解释、可作为 AI 产品经理作品的个人本地音乐归档产品。用户是 B，GitHub 账号 haoyou1895-tech，偏产品、交互、AI 决策与验证。A 是 LJK-sss，仓库 [LJK-sss/echo-archive](https://github.com/LJK-sss/echo-archive)。用户不熟 Git，向他说明点击哪里、实际状态、风险和下一步，能在授权内做的直接做。节省额度，每次只读相关模块。
+
+- A 的重点是全局播放器、队列、全屏歌词、自动对轴、独立 GPU 服务和现有部署。B 主要做曲库、导入归档、歌单、歌词校对、统计、智能建议、偏好学习、场景点歌与体验规范。边界以实际提交和双方确认为准，别将整组成果写成 B 独立实现。
+- React 18 + TypeScript + Vite + Zustand + Tailwind + Lucide。单浏览器本地优先。当前不做多用户、账号同步或协同过滤。不要让用户为训练标上千首，也不要求他补完剩下的测试集。
+- 仓库上一级才是课程工作区。查阅 ../docs/课程要求/大作业要求摘要.md 和 ../Web编程期末大作业说明.pptx。老师要求优先。仓库内读 AGENTS.md、FILE_MAP.md、PROJECT_PLAN.md、docs/member-b-handoff.md、docs/adr/。早期计划里把密钥放前端或传全库歌词的描述已经过时。ui-preview.html 是设计参考。
+- 课程题目Ⅰ。现场答辩 55、团队文档 15、个人报告 30。至少 3 个共享数据模块、2 条真实完整流程，每人一个业务模块和一项跨模块工程任务。单测和脚本测试都要留证。团队文档首页写仓库和实际在线地址，按摘要八节补全。3–5 条真实 ACU 说明卡点、AI 建议、人的选择、验证及证据，关键决策写 ADR。个人报告本人反思，禁止杜撰。
+
+## 当前代码的准确位置
+
+工作区根目录下 echo-archive 才是 Git 根目录。先执行以下只读检查。
+
+~~~powershell
+git status -sb
+git remote -v
+git log --graph --oneline --decorate -10
+git diff --stat
+git diff --cached --stat
+~~~
+
+本地分支 integration/local-align-feedback。B 原分支 integration/playlist-preview 基线 1ea6eab，B 本地功能检查点 b2f7920。2026-12-16 GitHub main 为 b6fb207fe181cf415bba370a3e4b88d3e8e72788，较基线领先 3 个提交，A 的自动对轴在 main。Git 直连重置及超时，改用 GitHub 连接器 compare_commits 和 fetch_file，逐一核对 36 个 Git blob SHA，基于 1ea6eab 生成本地快照分支 snapshot/main-b6fb207，提交 99843d5。三方合并提交 48abde1。后续本地提交包含交接及微调。
+
+**重要** 快照只保留文件内容，缺少远程提交祖先和作者历史。本地 origin/main 可能仍是 d2b7a9d。不要直接发布快照分支，不要将快照计作 B 的代码贡献。按 NEXT.md 第 1 步恢复干净历史。未推送、未开新 PR、未合并远端 main、未重新部署。用户此次仅授权本地合并。未经用户明确要求，不向搭档发消息，不推送，不合并远端，不动生产。
+
+## 从零启动与验证
+
+Windows PowerShell。若在课程根目录，先 Set-Location echo-archive。已有依赖可直接用，缺失时 npm.cmd ci。当前环境使用 Node 24。固定同一浏览器、同一地址和端口，已有服务先检查，避免多开。
+
+~~~powershell
+npm.cmd run dev -- --host 127.0.0.1 --port 5180 --strictPort
+~~~
+
+访问 http://127.0.0.1:5180/ 。首次启动请保留进程。localhost、5173、线上域名、隐身窗口是分开的存储。不要让用户清站点数据排错。脚本测试必须独立上下文，禁止用个人浏览器测试删除或迁移。
+
+~~~powershell
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd run test
+npm.cmd run build -- --outDir dist/merged-preview
+npm.cmd run format:check
+npx.cmd playwright test --reporter=line --workers=2
+~~~
+
+仓库 playwright.config.ts 默认自启 5173，使用 Playwright Chromium。可用本机 Chrome 和已启动的 5180 做独立测试，本机 dist/preview.config.ts 是未跟踪的辅助文件，可能被普通 build 清掉。若存在可执行 npx.cmd playwright test --config dist/preview.config.ts --reporter=line --workers=2。性能、听后测试动态导入 Vite 源模块，需要 dev 服务。不要把格式检查失败误报为通过，也不要整仓重排 A 的文件。
+
+## 模块和数据约定
+
+| 路径 | 约定与排查入口 |
+|---|---|
+| src/main.tsx、App.tsx | 等持久化恢复再恢复音频，启动本地分析，按 activeTab 渲染。对轴页 align-lab |
+| src/store/useMusicStore.ts、types/music.ts | 曲目、队列、歌单、当前播放、复核、歌词共享。改 songs 后确保 currentSong 按 ID 同步。播放单曲不改队列 |
+| src/services/archiveStorage.ts | echo-library-v1 的 data 存索引与增量记录。旧 localStorage 首次迁移后留旧快照，旧值不会持续同步。勿用旧快照直接覆盖新数据 |
+| src/utils/archivedAudio.ts、audioTags.ts | echo-archive-audio 的 tracks 存音频、封面、tags:1 和 features:1 缓存。文件导入生成唯一 ID，刷新重新创建 blob URL。移除只清网页副本和关联，不删电脑源文件 |
+| src/modules/library | LibraryView、WindowList、LibraryDrawer、TrackDetails、CoverPicker、importSongs、MoodReview、Organizer。超过 80 行用窗口渲染，CSS 行高和 TS 保持同步。全选和批量以筛选全集为准 |
+| src/modules/player、lyrics | GlobalPlayer 是全局主播放时钟，系统媒体暂停与图标同步。试听和人声预览须协调主播放。歌词保存留在弹窗、保留光标、有成功与失败反馈，可补导 LRC 和导出 |
+| src/modules/align-lab | AlignLabPanel 管状态，AiAlignControlPanel 管参数，alignApi 管接口和取消，alignEngine 管轨道转换，MultiTrackCanvas 拖拽试听，LrcPreviewPanel 预览。handleWriteBack → updateSongLyrics → lrcRaw。不要只写 alignedLrcRaw |
+| src/services/mood.ts、audio.worker.ts、utils/mood.ts | 音频解码串行，特征计算用 Worker，按歌曲缓存。歌词变化重新评分。BPM、能量和过零率均为粗略特征，不承担专业流派或人声识别 |
+| services/organize.ts、learning.ts、utils/recording.ts（均在 src 下） | 批量任务、弱监督对照、逻辑回归、目录匹配。暂停会等在途任务结束。新批次会丢掉上批可撤销记录，先导出 |
+| modules/player/ListeningFeedback.tsx、modules/stats/LearningReport.tsx | 真实播放区间达 80% 提醒。每标签页会话最多 3 次，间隔 5 分钟，同曲冷却 7 天。45 秒后收起。跳过无负反馈。统计页可分别关闭提醒和学习 |
+| utils/retrieve.ts、aiMatcher.ts、modules/ai-dj | 输入意图、硬筛选、稀疏特征重叠与相似度、最多 10 个候选。线上模型只排序并解释候选。没有向量数据库和通用语义嵌入。固定推荐词已删除 |
+
+## 对轴和云端是两套独立服务
+
+A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47iSajuxqdUacAqtxh7) 在 GitHub 状态为 success，仅对应远端 main。管理链接不作答辩 URL。正式前端地址、GPU 地址、B 的云端接口是否上线仍需分别验证。
+
+- A 的后端看 align-backend/README.md、COLAB_DEPLOY.md、docs/adr/ADR-002-align-backend-decoupling.md。README 的盘符、用户目录和模型缓存属于 A 电脑，本机未找到对应虚拟环境。不要盲装 CUDA 或运行陌生 notebook。配置 VITE_ALIGN_API_URL 或对轴页输入地址并保存检测，浏览器键 echoarchive.alignApiUrl。默认 http://127.0.0.1:8765。GET /health，POST /api/align/jobs，GET 同路径加 /{id}，POST 加 /{id}/cancel。TIFA、LRC 锚点、Whisper 锚点分别验证。远程对轴可能传整首音频和歌词，确认授权与服务身份，不能套用情绪接口的隐私说明。公网服务先查鉴权、上传限制、清理、CORS 和 HTTPS，当前服务有通配来源设置。
+- B 的 vite.config.ts 注册 /api/mood、/api/organize、/api/dj，覆盖 dev 和 preview。静态 dist 不会运行 Vite 插件。环境变量 MOOD_API_URL、MOOD_MODEL、MOOD_API_KEY 仅服务端使用。勿读取、打印、提交 .env.local 或将密钥放入 VITE_*。历史聊天曾暴露凭据，上线前由所有者撤换旧密钥。不要传密钥给下一个 AI。
+- 本地默认，主动点击和确认才调用模型。整理发送标题、歌手、专辑、至多 600 字符歌词、音频摘要和时长。额外联网默认关闭。开启后用歌名歌手查 MusicBrainz，再按专辑和时长核对，未唯一命中尝试 Apple 音乐目录。目录缓存为进程内 24 小时。支持的通义接口请求 enable_search，无法保证每次调用都执行了检索。只有目录链接属于可核查的具体来源。无歌词和语种证据时宁缺勿猜。历史一次性 200 首实验授权不等于未来可以自动重复付费或上传。
+
+## 用户长期约定
+
+默认中文，先给简洁结论。用户学 AI 产品经理，希望知道选择原因、成本、可验证指标。全局规范继续维护 AGENTS.md。主题克制、图标优先、提供中文可访问名称、焦点、按下、进度和反馈。整行点播，入队独立，操作区勿触发行播放。标题与选项、分组与当前行区分明显。保留手动标签、自定义语种/心情、封面、歌单、固定复核入口。原型已有改词，不要把它写成从零首创。开工先看未提交状态，禁止 reset --hard、清理用户文件、覆盖 A 代码、删除个人数据库。每轮只提交相关文件，资料分类放在课程根目录，真实音乐和个人实验结果不入 Git。
+
+
+## 2026-12-16 本地集成验证
+
+- 48abde1 已合并 A 的自动对轴、后端及目录素材。后续将 MultiTrackCanvas 的主题切换重绘依赖移至调度 effect，消除 ESLint 冗余依赖提示。新分支与真实上游的关系见上文。之后多次 git fetch 仍失败，按 NEXT 第 1 步处理。
+- ESLint 无报错，44 个 Vitest 测试、19 个隔离 Chrome Playwright 测试通过。Vite 构建含 tsc --noEmit 通过。全仓 format:check 报 54 个文件，含历史文件，未做大范围改写。曾有一次浏览器验证被自动审批额度阻断，后续已完成合并版回归。浏览器测试中的付费模型使用模拟响应。公开 Yellow / Coldplay 查询在 Apple 目录匹配到 Parachutes，MusicBrainz 曾返回 503。未再次触发真实付费增强。
+- 另用独立 Chrome 在阻断健康检查时打开自动对轴并找到后端设置入口，页面含主 audio 及 A 的隐藏人声试听 audio。未完成 GPU 真任务、线上公开地址、生产付费 API 或真实多设备联调。先做 NEXT 2.1–2.3。当前资料不支持声称线上已包含 B 的所有本地功能。
