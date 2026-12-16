@@ -292,6 +292,12 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--skip-install", action="store_true", help="Skip dependency check/install.")
     parser.add_argument("--skip-whisper-download", action="store_true", help="Do not auto-download Whisper model.")
     parser.add_argument("--skip-separator-download", action="store_true", help="Do not pre-download Kim_Vocal_2.")
+    parser.add_argument(
+        "--tunnel-protocol",
+        default=os.environ.get("CLOUDFLARED_PROTOCOL", "http2"),
+        choices=("auto", "quic", "http2"),
+        help="cloudflared transport protocol (default: http2 to avoid UDP/QUIC stalls on Colab).",
+    )
     return parser.parse_args(argv)
 
 
@@ -375,6 +381,8 @@ def main(argv: Optional[list[str]] = None) -> None:
             "tunnel",
             "--url",
             f"http://{args.host}:{args.port}",
+            "--protocol",
+            args.tunnel_protocol,
             "--no-autoupdate",
         ]
         print(f"[Tunnel] 启动 Cloudflare Tunnel: {' '.join(tunnel_cmd)}", flush=True)
