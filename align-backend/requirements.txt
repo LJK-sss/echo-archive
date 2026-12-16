@@ -1,0 +1,36 @@
+# Install PyTorch CUDA first, e.g.:
+#   uv pip install torch torchaudio torchvision --index-url https://download.pytorch.org/whl/cu126
+audio-separator[gpu]
+onnxruntime-gpu>=1.20,<1.25
+audioread
+fastapi
+uvicorn[standard]
+python-multipart
+imageio-ffmpeg
+soundfile
+textgrid
+requests
+faster-whisper>=1.1.0
+
+# TIFA runtime dependencies
+click
+colorednoise
+dask
+einops>=0.7.0
+g2pflow>=0.3.0,<0.4.0
+fugashi
+unidic-lite
+h5py
+librosa>=0.10.0
+lightning
+loguru
+matplotlib
+numba
+omegaconf
+praat-parselmouth
+pydantic>=2.11,<3.0
+resampy
+scipy>=1.10.0
+sympy
+torchmetrics
+tqdm

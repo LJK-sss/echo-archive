@@ -24,11 +24,11 @@
 
 ### ACU-01：[GlobalPlayer] 进度条拖拽与 audio `timeupdate` 冲突防回弹
 - **记录人：** 成员 A
-- **关联文件：** `src/modules/player/GlobalPlayer.tsx`
-- **① 任务与情境：** *(开发时填写：拖拽进度条时每秒触发 4 次 `timeupdate`，滑块频繁跳回原位置)*
-- **② AI 的参与：** *(记录 AI 给出的方案)*
-- **③ 我的判断：** *(记录为什么决定引入 `isDragging` 锁与松手 `onChange/onMouseUp` 提交 seek)*
-- **④ 结果与验证：** *(记录实际改动与测试结果)*
+- **关联文件：** `src/modules/player/GlobalPlayer.tsx`、`src/modules/player/playerShared.ts`、`src/tests/unit/player.test.tsx`
+- **① 任务与情境：** 用户拖拽播放进度条时，`<audio>` 每秒触发多次 `timeupdate` 覆盖 `currentTime`，导致滑块在拖动过程中频繁跳回原位置。
+- **② AI 的参与：** 给出了在组件内维护 `isDragging` 局部状态锁与 `useAudioProgress` 同步 Hook 的方案。
+- **③ 我的判断：** 仅拦截 `timeupdate` 还不够，必须将预览时间 `dragTime` 与真实提交 `seek()` 分离（拖动中仅更新视觉进度，松手再提交），且对未就绪/无限值时长做安全钳制。
+- **④ 结果与验证：** 已在 `src/modules/player/playerShared.ts` 与 `PlayerSliders.tsx` 落地拖动锁，并通过 `src/tests/unit/player.test.tsx` 单元测试验证。
 
 ### ACU-02：[Store] 音频加载失败自动跳过机制的死循环防护
 - **记录人：** 成员 A
@@ -53,3 +53,19 @@
 - **② AI 的参与：** *(记录 AI 初版筛选实现)*
 - **③ 我的判断：** *(记录大小写、空格 Trim、严格词元比对与无结果空状态重置的判断)*
 - **④ 结果与验证：** *(记录 Playwright E2E 脚本验证结果)*
+
+### ACU-05：[AlignLab / Backend] 前后端解耦与离线降级设计
+- **记录人：** 成员 A
+- **关联文件：** `src/modules/align-lab/alignApi.ts`、`src/modules/align-lab/AlignLabPanel.tsx`、`align-backend/server/app.py`、`src/tests/unit/alignLab.test.ts`
+- **① 任务与情境：** 需要为曲库接入真实人声分离与 TIFA 强制对齐，但项目前端部署在 Vercel 静态托管，且演示现场笔记本不便长期离电跑重型模型。
+- **② AI 的参与：** 提出了独立 Python FastAPI 推理后端（`align-backend/`）+ 前端轮询接入 + 无后端时优雅降级方案。
+- **③ 我的判断：** 采纳解耦架构，同时要求将分离后的人声 WAV 按音频 SHA-256 缓存以加速重跑调参，并确保前端在后端离线时仍可完整使用本地 25ms PCM 波形提取与手动拖拽对齐。
+- **④ 结果与验证：** 已完成 `alignApi.ts` 轮询/健康检查封装与 `AlignLabPanel` 联动，并通过 `src/tests/unit/alignLab.test.ts`（9 条单测）及 `npm run build` 验证。
+
+### ACU-06：[AlignLab / Backend] 双语歌词预处理、真任务取消与前后对比轨
+- **记录人：** 成员 A
+- **关联文件：** `align-backend/align_engine/health.py`、`align-backend/server/jobs.py`、`src/modules/align-lab/MultiTrackCanvas.tsx`
+- **① 任务与情境：** 实测英文歌《BACK TO LIFE》时，交替排列的中文翻译行被送入 TIFA，导致 40 余句未演唱翻译被挤压成 `<=0.45s` 瞬移句（`badScore=57`）；同时前端取消轮询无法释放后端 GPU 队列，盲跑全局 TIFA 也易在已有 LRC 的歌曲上产生漂移。
+- **② AI 的参与：** 分析了双语行结构、单 GPU 队列阻塞点以及已有 LRC 锚点与可选 `faster-whisper-large-v3` 联合对齐策略。
+- **③ 我的判断：** 拒绝仅在前端简单删行，决定在后端统一执行“制作人/署名清洗 + 双语翻译剥离 + 对齐后回填 `原文 / 翻译`”；新增 `POST /api/align/jobs/{jobId}/cancel` 终止子进程释放 GPU；同时在前端 `MultiTrackCanvas` 增加“对轴前 vs 对轴后”双歌词对比轨方便人工核验。
+- **④ 结果与验证：** 前后端联调验证通过，`vitest run`（5 个测试文件共 34 条用例）与 `tsc --noEmit` 全部通过。

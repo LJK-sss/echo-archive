@@ -25,3 +25,30 @@ blob-report/
 # Course binary artifacts
 *.pptx
 ~$*
+
+# Python / Align Backend (models, cache, uploads, venvs)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+align-backend/.venv/
+align-backend/models/
+align-backend/cache/
+align-backend/uploads/
+align-backend/tmp/
+align-backend/outputs/
+align-backend/**/*.wav
+align-backend/**/*.mp3
+align-backend/**/*.m4a
+align-backend/**/*.flac
+align-backend/**/*.pt
+align-backend/**/*.pth
+align-backend/**/*.ckpt
+align-backend/**/*.onnx
+align-backend/**/*.safetensors
+
+# Local script backups & archives
+.lrc-backups/
+*.zip
+

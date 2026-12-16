@@ -290,18 +290,12 @@ export function GlobalPlayer() {
                 }}
               >
                 {showCoverImage ? (
-                  <>
-                    <img
-                      src={currentSong?.coverUrl}
-                      alt={`${currentSong?.title ?? '曲目'} 封面`}
-                      onError={() => setCoverLoadError(true)}
-                      className="h-full w-full object-cover"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute h-2.5 w-2.5 rounded-full bg-neutral-950/90 ring-2 ring-white/50"
-                    />
-                  </>
+                  <img
+                    src={currentSong?.coverUrl}
+                    alt={`${currentSong?.title ?? '曲目'} 封面`}
+                    onError={() => setCoverLoadError(true)}
+                    className="h-full w-full object-cover"
+                  />
                 ) : isPlaying ? (
                   <span className="flex h-4 items-end gap-0.5">
                     <span className="eq-1 h-4 w-1 rounded-full bg-white" />

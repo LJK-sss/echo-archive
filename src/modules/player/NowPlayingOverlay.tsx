@@ -324,10 +324,6 @@ export function NowPlayingOverlay() {
                       className="h-full w-full object-cover"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.22),transparent_55%)]" />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute h-8 w-8 rounded-full border-2 border-white/40 bg-neutral-950/90 shadow-inner sm:h-10 sm:w-10"
-                    />
                   </>
                 ) : (
                   <>

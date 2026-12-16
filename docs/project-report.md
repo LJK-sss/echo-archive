@@ -13,15 +13,16 @@ EchoArchive 面向整理个人曲库和歌词的音乐爱好者。两条核心�
 
 ## 3. 系统实现与工程实践
 
-B 侧包括曲库检索与导入、歌词工作台与统计面板。详细交互和接口见[成员 B 联调记录](./member-b-handoff.md)。A 侧播放器、点歌模块与请求层的最终实现及演示说明待联调补录。
+- **成员 A 侧**：已完成全局底座与单一 `<audio>` 播放器（`GlobalPlayer`、`NowPlayingOverlay`、`PlayQueueDrawer`）、5 首真实压缩 MP3 演示样本与坏轨兜底样本、以及自动对轴实验室（`modules/align-lab`）与独立 Python GPU 对轴后端（`align-backend`，支持人声分离、TIFA/Whisper+TIFA/LRC 锚点对齐、真取消与健康度体检）。
+- **成员 B 侧**：已完成曲库检索与本地导入、AI 语义点歌台、歌词工作台弹窗与统计面板。详细交互和接口见[成员 B 联调记录](./member-b-handoff.md)。
 
 ## 4. 工程协作与代码质量
 
-双方按[项目计划](../PROJECT_PLAN.md)分模块维护，使用 PR 互审。B 侧改动沿用现有 TypeScript、ESLint 和 Prettier 配置。检查结果与已知格式差异见联调记录，双方的实际互审证据随 PR 补录。
+双方按[项目计划](../PROJECT_PLAN.md)分模块维护，使用 PR 互审。改动沿用统一 TypeScript、ESLint 和 Prettier 配置，并通过 `.gitignore` 严格隔离后端虚拟环境、模型权重与缓存文件。
 
 ## 5. 测试与质量保障
 
-单元测试覆盖共享 LRC 与 Store。Playwright 用例覆盖曲库入队及实际播放、非法歌词拒绝、保存后刷新复核和导出。运行结果以联调记录为准。
+单元测试（Vitest）覆盖共享 LRC、Store 边界、语种识别、全局播放器与对轴工作台（共 5 个测试套件、34 条用例全部通过）。Playwright 用例覆盖曲库入队及实际播放、非法歌词拒绝、保存后刷新复核和导出。
 
 ## 6. AI 协作与技术决策
 
