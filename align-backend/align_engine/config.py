@@ -10,16 +10,71 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 # Default local paths (all overridable via environment variables for portability)
-DEFAULT_TIFA_ROOT = Path(os.environ.get("TIFA_ROOT", r"D:\APP_Convenient\winui\backend\models\tifa"))
-DEFAULT_SEPARATOR_MODEL_DIR = Path(os.environ.get("SEPARATOR_MODEL_DIR", r"D:\build\align-models"))
-DEFAULT_CACHE_DIR = Path(os.environ.get("ALIGN_CACHE_DIR", r"D:\build\align-cache"))
-DEFAULT_UPLOAD_DIR = Path(os.environ.get("ALIGN_UPLOAD_DIR", r"D:\build\align-uploads"))
-DEFAULT_WHISPER_MODEL_DIR = Path(
-    os.environ.get(
-        "WHISPER_MODEL_DIR",
-        r"C:\Users\游戏糕手灵御\AppData\Local\Lyric2TTML\models\hf_cache\models--Systran--faster-whisper-large-v3\snapshots\modelscope-v1",
-    )
-)
+def _default_models_base() -> Path:
+    if os.name == "nt":
+        return Path(r"D:\build\align-models")
+    drive_models = Path("/content/drive/MyDrive/echo-align-models")
+    if Path("/content/drive/MyDrive").is_dir():
+        return drive_models
+    return Path.home() / ".cache" / "echo-align" / "models"
+
+
+def _default_tifa_root() -> Path:
+    env_val = os.environ.get("TIFA_ROOT")
+    if env_val:
+        return Path(env_val)
+    if os.name == "nt":
+        return Path(r"D:\APP_Convenient\winui\backend\models\tifa")
+    return _default_models_base() / "tifa"
+
+
+def _default_separator_model_dir() -> Path:
+    env_val = os.environ.get("SEPARATOR_MODEL_DIR")
+    if env_val:
+        return Path(env_val)
+    if os.name == "nt":
+        return Path(r"D:\build\align-models")
+    return _default_models_base() / "separator"
+
+
+def _default_cache_dir() -> Path:
+    env_val = os.environ.get("ALIGN_CACHE_DIR")
+    if env_val:
+        return Path(env_val)
+    if os.name == "nt":
+        return Path(r"D:\build\align-cache")
+    if Path("/content").is_dir():
+        return Path("/content/echo-align-cache")
+    return Path.home() / ".cache" / "echo-align" / "cache"
+
+
+def _default_upload_dir() -> Path:
+    env_val = os.environ.get("ALIGN_UPLOAD_DIR")
+    if env_val:
+        return Path(env_val)
+    if os.name == "nt":
+        return Path(r"D:\build\align-uploads")
+    if Path("/content").is_dir():
+        return Path("/content/echo-align-uploads")
+    return Path.home() / ".cache" / "echo-align" / "uploads"
+
+
+def _default_whisper_model_dir() -> Path:
+    env_val = os.environ.get("WHISPER_MODEL_DIR")
+    if env_val:
+        return Path(env_val)
+    if os.name == "nt":
+        return Path(
+            r"C:\Users\游戏糕手灵御\AppData\Local\Lyric2TTML\models\hf_cache\models--Systran--faster-whisper-large-v3\snapshots\modelscope-v1"
+        )
+    return _default_models_base() / "faster-whisper-large-v3"
+
+
+DEFAULT_TIFA_ROOT = _default_tifa_root()
+DEFAULT_SEPARATOR_MODEL_DIR = _default_separator_model_dir()
+DEFAULT_CACHE_DIR = _default_cache_dir()
+DEFAULT_UPLOAD_DIR = _default_upload_dir()
+DEFAULT_WHISPER_MODEL_DIR = _default_whisper_model_dir()
 
 INPUT_MODES: Tuple[str, ...] = ("txt", "lrc")
 ALIGN_STRATEGIES: Tuple[str, ...] = ("tifa_global", "lrc_anchor", "whisper_tifa")
@@ -69,11 +124,16 @@ def resolve_ffmpeg_bin() -> str:
     except Exception:
         pass
 
-    fallback = Path(
-        r"D:\build\asr-venv\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-v9.0.2.exe"
-    )
-    if fallback.is_file():
-        return str(fallback)
+    if os.name == "nt":
+        fallback = Path(
+            r"D:\build\asr-venv\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-v9.0.2.exe"
+        )
+        if fallback.is_file():
+            return str(fallback)
+    else:
+        for candidate in ("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"):
+            if Path(candidate).is_file():
+                return candidate
 
     raise FileNotFoundError(
         "ffmpeg not found. Install imageio-ffmpeg, add ffmpeg to PATH, or set FFMPEG_BIN."
@@ -82,11 +142,11 @@ def resolve_ffmpeg_bin() -> str:
 
 @dataclass
 class AlignConfig:
-    tifa_root: Path = field(default_factory=lambda: DEFAULT_TIFA_ROOT)
-    separator_model_dir: Path = field(default_factory=lambda: DEFAULT_SEPARATOR_MODEL_DIR)
-    cache_dir: Path = field(default_factory=lambda: DEFAULT_CACHE_DIR)
-    upload_dir: Path = field(default_factory=lambda: DEFAULT_UPLOAD_DIR)
-    whisper_model_dir: Path = field(default_factory=lambda: DEFAULT_WHISPER_MODEL_DIR)
+    tifa_root: Path = field(default_factory=_default_tifa_root)
+    separator_model_dir: Path = field(default_factory=_default_separator_model_dir)
+    cache_dir: Path = field(default_factory=_default_cache_dir)
+    upload_dir: Path = field(default_factory=_default_upload_dir)
+    whisper_model_dir: Path = field(default_factory=_default_whisper_model_dir)
     tifa_python: str = field(default_factory=lambda: os.environ.get("TIFA_PYTHON", ""))
     ffmpeg_bin: str = field(default_factory=resolve_ffmpeg_bin)
 
@@ -139,6 +199,8 @@ class AlignConfig:
             shim = self.bin_dir / target_name
             if not shim.is_file() or shim.stat().st_size != src.stat().st_size:
                 shutil.copy2(src, shim)
+                if os.name != "nt":
+                    shim.chmod(0o755)
             bin_dir = str(self.bin_dir)
 
         cur_path = os.environ.get("PATH", "")
