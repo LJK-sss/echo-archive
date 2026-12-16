@@ -1,3 +1,5 @@
+import { LearningReport } from './LearningReport';
+import { scenes } from '../library/metadata';
 import { useMusicStore } from '../../store/useMusicStore';
 import { Disc3, Headphones, Mic2, ListChecks } from 'lucide-react';
 const palette = ['#fb7185', '#a78bfa', '#38bdf8', '#2dd4bf', '#fbbf24'];
@@ -116,7 +118,21 @@ export function StatsDashboard() {
         <Ranking
           title="情绪分布 · 可多选"
           offset={3}
-          rows={count(songs.flatMap((s) => s.moods))}
+          rows={count(
+            songs.flatMap((s) => s.moods.filter((tag) => !scenes.includes(tag))),
+          )}
+        />
+        <Ranking
+          title="场景分布"
+          offset={2}
+          rows={count(
+            songs.flatMap((s) => s.moods.filter((tag) => scenes.includes(tag))),
+          )}
+        />
+        <Ranking
+          title="发行年份"
+          offset={4}
+          rows={count(songs.map((s) => (s.year ? String(s.year) : '待补充')))}
         />
         <Ranking title="歌手收录曲数" offset={4} rows={artists} />
         <Ranking
@@ -128,7 +144,9 @@ export function StatsDashboard() {
               .map((s) => s.album + ' · ' + s.artist),
           )}
         />
+        <Ranking title="曲风分布" rows={count(songs.flatMap((s) => s.genres ?? []))} />
       </div>
+      <LearningReport />
     </section>
   );
 }

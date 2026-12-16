@@ -1,3 +1,4 @@
+import { genresOf } from './catalog';
 import { detectLanguage } from '../../utils/language';
 import { readAudioTags, resolveTrackInfo } from '../../utils/audioTags';
 import type { Song } from '../../types/music';
@@ -67,7 +68,10 @@ export async function importSongs(files: File[], existing: Song[]) {
 
     const id = crypto.randomUUID();
     try {
-      await accessArchivedAudio('readwrite', (store) => store.put(file, id));
+      await accessArchivedAudio('readwrite', (store) => {
+        store.put(tags, 'tags:1:' + id);
+        return store.put(file, id);
+      });
     } catch {
       warnings.push(`${file.name} 无法保存到浏览器，可能是存储空间不足`);
       continue;
@@ -92,6 +96,9 @@ export async function importSongs(files: File[], existing: Song[]) {
         c2: 'rgba(15,118,110,0.35)',
         c3: 'rgba(30,41,59,0.3)',
       },
+      rawGenres: tags.rawGenres,
+      genres: genresOf(tags.rawGenres),
+      bpm: tags.bpm,
       audioUrl: URL.createObjectURL(file),
       lrcRaw,
       lyricsStatus: 'unreviewed',

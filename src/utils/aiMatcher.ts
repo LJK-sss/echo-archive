@@ -1,39 +1,5 @@
 import type { AiParsedIntent, LanguageTag, MoodTag, Song } from '../types/music';
 
-export interface ScenePreset {
-  id: string;
-  label: string;
-  prompt: string;
-  emoji: string;
-}
-
-export const PRESET_SCENES: ScenePreset[] = [
-  {
-    id: 'late-night-code',
-    label: '深夜雨天写代码',
-    prompt: '深夜下雨了，想听适合专注写代码的日语或纯音乐',
-    emoji: '🌧️',
-  },
-  {
-    id: 'morning-commute',
-    label: '晴天元气通勤',
-    prompt: '早上阳光很好，来点轻快治愈的英文或国语歌提神',
-    emoji: '☀️',
-  },
-  {
-    id: 'dorm-nostalgia',
-    label: '宿舍夜聊怀旧',
-    prompt: '晚上睡前想听点怀旧温柔的老歌或粤语慢歌',
-    emoji: '🌙',
-  },
-  {
-    id: 'sprint-study',
-    label: '冲刺复习燃系',
-    prompt: '赶期末作业有点犯困，来点燃系节奏感强的歌',
-    emoji: '⚡',
-  },
-];
-
 const LANGUAGE_SYNONYMS: Record<LanguageTag, string[]> = {
   待补充: [],
   国语: ['国语', '中文', '华语', '普通话'],
@@ -44,6 +10,10 @@ const LANGUAGE_SYNONYMS: Record<LanguageTag, string[]> = {
 };
 
 const MOOD_SYNONYMS: Record<MoodTag, string[]> = {
+  浪漫: ['浪漫', '恋爱', '爱情'],
+  伤感: ['伤感', '忧伤', '难过', '心碎'],
+  平静: ['平静', '安静', '宁静'],
+  紧张: ['紧张', '紧迫', '刺激'],
   治愈: ['治愈', '温柔', '放松', '舒缓', '舒服', '温暖', '疗愈'],
   深夜: ['深夜', '熬夜', '凌晨', '夜晚', '夜里', '睡前', '晚上', '夜'],
   专注: ['专注', '学习', '代码', '编程', '自习', '看书', '工作', '复习'],
@@ -115,7 +85,8 @@ export function matchSongsByIntent(songs: Song[], intent: AiParsedIntent): Song[
           score += 3;
         }
       }
-      const haystack = `${song.title} ${song.artist} ${song.album} ${song.note ?? ''}`.toLowerCase();
+      const haystack =
+        `${song.title} ${song.artist} ${song.album} ${song.note ?? ''}`.toLowerCase();
       for (const kw of intent.keywords) {
         if (haystack.includes(kw)) {
           score += 2;

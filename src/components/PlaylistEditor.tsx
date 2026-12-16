@@ -11,6 +11,8 @@ function source(song: Song) {
 const categories: Record<string, (song: Song) => string[]> = {
   歌手: (s) => [s.artist],
   专辑: (s) => [s.album],
+  年份: (s) => [s.year ? String(s.year) : '待补充'],
+  曲风: (s) => (s.genres?.length ? s.genres : ['未标注']),
   语种: (s) => [s.language],
   情绪: (s) => (s.moods.length ? s.moods : ['未标注']),
   来源: (s) => [source(s)],

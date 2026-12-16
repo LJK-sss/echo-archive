@@ -14,15 +14,16 @@ export async function fetchSongs(): Promise<Song[]> {
 
 /**
  * AI 智能点歌解析接口：
- * 若配置了 VITE_AI_API_URL 则优先调用远端接口；失败或未配置时无缝降级至本地标签引擎。
+ * 默认使用本地标签引擎，显式授权增强后可调用配置的接口。
  */
 export async function requestAiPlaylist(
   prompt: string,
   allSongs: Song[],
+  enhance = false,
 ): Promise<{ intent: AiParsedIntent; recommendedSongs: Song[] }> {
   const apiUrl = import.meta.env.VITE_AI_API_URL as string | undefined;
 
-  if (apiUrl && apiUrl.trim()) {
+  if (enhance && apiUrl && apiUrl.trim()) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);

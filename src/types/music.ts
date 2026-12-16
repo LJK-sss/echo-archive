@@ -36,8 +36,14 @@ export interface Song {
   artist: string;
   album: string;
   year: number;
+  genres?: string[];
+  rawGenres?: string[];
+  bpm?: number;
   language: LanguageTag;
   languageInferred?: boolean;
+  autoMoods?: boolean;
+  moodOrigin?: 'listen' | 'edit' | 'accept' | 'batch';
+  moodSuggestion?: import('../utils/mood').MoodResult | null;
   moods: MoodTag[];
   durationSec: number;
   coverGradient: string;

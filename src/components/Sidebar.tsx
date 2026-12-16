@@ -1,4 +1,6 @@
 import {
+  Clock3,
+  CircleCheck,
   BarChart3,
   Disc3,
   Menu,
@@ -140,6 +142,36 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
             </nav>
           </div>
 
+          <section aria-label="歌词复核">
+            <h3 className="mb-2 px-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              歌词复核
+            </h3>
+            <div className="grid grid-cols-2 gap-1">
+              {playlists
+                .filter((p) => p.status !== 'all')
+                .map((p) => {
+                  const pending = p.status === 'unreviewed';
+                  const Icon = pending ? Clock3 : CircleCheck;
+                  return (
+                    <button
+                      key={p.id}
+                      aria-pressed={activeTab === 'library' && activeShortcutId === p.id}
+                      className="flex items-center justify-center gap-1 rounded-xl bg-slate-400/10 py-2 text-xs aria-pressed:bg-slate-400/25 aria-pressed:font-bold"
+                      onClick={() => {
+                        applyPlaylistShortcut(p.id);
+                        onCloseMobile();
+                      }}
+                    >
+                      <Icon
+                        size={15}
+                        className={pending ? 'text-orange-500' : 'text-emerald-500'}
+                      />
+                      {p.name}
+                    </button>
+                  );
+                })}
+            </div>
+          </section>
           <div>
             <div className="mb-2 flex items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <span>创建的歌单</span>
@@ -167,63 +199,66 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
               )}
             </div>
             <div className="space-y-1">
-              {playlists.map((sc) => {
-                const active = activeTab === 'library' && activeShortcutId === sc.id;
-                return (
-                  <div key={sc.id} className="flex items-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        applyPlaylistShortcut(sc.id);
-                        onCloseMobile();
-                      }}
-                      className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs transition ${
-                        active
-                          ? 'bg-black/10 font-semibold text-slate-900 dark:bg-white/15 dark:text-white'
-                          : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
-                      }`}
-                    >
-                      <span
-                        className={`h-4 w-4 shrink-0 rounded bg-gradient-to-br ${sc.gradient}`}
-                      />
-                      <span className="truncate">{sc.name}</span>
-                    </button>
-                    {sc.id !== 'all' && (
-                      <>
-                        <IconButton
-                          label={'编辑歌单 · ' + sc.name}
-                          icon={Pencil}
-                          onClick={() => setEditing(sc)}
+              {playlists
+                .filter((p) => p.status === 'all')
+                .map((sc) => {
+                  const active = activeTab === 'library' && activeShortcutId === sc.id;
+                  return (
+                    <div key={sc.id} className="flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          applyPlaylistShortcut(sc.id);
+                          onCloseMobile();
+                        }}
+                        className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs transition ${
+                          active
+                            ? 'bg-black/10 font-semibold text-slate-900 dark:bg-white/15 dark:text-white'
+                            : 'text-slate-600 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10'
+                        }`}
+                      >
+                        <span
+                          className={`h-4 w-4 shrink-0 rounded bg-gradient-to-br ${sc.gradient}`}
                         />
-                        <IconButton
-                          label={'删除歌单 · ' + sc.name}
-                          icon={Trash2}
-                          danger
-                          onClick={() => {
-                            if (
-                              !confirm(
-                                '删除歌单《' + sc.name + '》？曲库中的歌曲会保留。',
+                        <span className="truncate">{sc.name}</span>
+                      </button>
+                      {sc.id !== 'all' && (
+                        <>
+                          <IconButton
+                            label={'编辑歌单 · ' + sc.name}
+                            icon={Pencil}
+                            onClick={() => setEditing(sc)}
+                          />
+                          <IconButton
+                            label={'删除歌单 · ' + sc.name}
+                            icon={Trash2}
+                            danger
+                            onClick={() => {
+                              if (
+                                !confirm(
+                                  '删除歌单《' + sc.name + '》？曲库中的歌曲会保留。',
+                                )
                               )
-                            )
-                              return;
-                            if (activeShortcutId === sc.id) applyPlaylistShortcut('all');
-                            useMusicStore.setState({
-                              playlists: playlists.filter((p) => p.id !== sc.id),
-                            });
-                            void accessArchivedAudio('readwrite', (store) =>
-                              store.delete('cover:playlist:' + sc.id),
-                            ).catch(() =>
-                              useMusicStore
-                                .getState()
-                                .showToast('error', '歌单封面清理失败'),
-                            );
-                          }}
-                        />
-                      </>
-                    )}
-                  </div>
-                );
-              })}
+                                return;
+                              if (activeShortcutId === sc.id)
+                                applyPlaylistShortcut('all');
+                              useMusicStore.setState({
+                                playlists: playlists.filter((p) => p.id !== sc.id),
+                              });
+                              void accessArchivedAudio('readwrite', (store) =>
+                                store.delete('cover:playlist:' + sc.id),
+                              ).catch(() =>
+                                useMusicStore
+                                  .getState()
+                                  .showToast('error', '歌单封面清理失败'),
+                              );
+                            }}
+                          />
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
           </div>
         </div>

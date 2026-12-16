@@ -34,9 +34,7 @@ export default function App() {
     const preset =
       STYLE_PRESETS.find((item) => item.id === stylePreset) ?? STYLE_PRESETS[0];
     const aura =
-      preset.id === 'auto'
-        ? (currentSong?.aura ?? STYLE_PRESETS[1].aura!)
-        : preset.aura!;
+      preset.id === 'auto' ? (currentSong?.aura ?? STYLE_PRESETS[1].aura!) : preset.aura!;
 
     root.style.setProperty('--accent', aura.accent);
     root.style.setProperty('--accent-soft', hexToRgba(aura.accent, 0.16));
@@ -82,7 +80,7 @@ export default function App() {
         />
 
         <div className="relative flex-1 overflow-y-auto pt-12 md:pt-0">
-          <main className="mx-auto max-w-6xl px-5 pb-32 pt-6 sm:px-8 sm:pt-8">
+          <main className="mx-auto max-w-6xl px-4 pb-40 pt-6 sm:px-8 md:pb-32 sm:pt-8">
             {activeTab === 'library' && <LibraryView />}
             {activeTab === 'ai-dj' && <AiDjPanel />}
             {activeTab === 'stats' && <StatsDashboard />}

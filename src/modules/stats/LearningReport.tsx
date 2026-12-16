@@ -1,0 +1,101 @@
+import { useLearning, f1 } from '../../services/learning';
+export function LearningReport() {
+  const { enabled, examples, reminders, plays } = useLearning();
+  const personal = examples.filter((e) => e.source === 'listen');
+  const paired = personal.filter((e) => e.prior);
+  const pairs = examples.filter(
+    (e) => e.hybrid && e.source !== 'batch' && e.source !== 'listen',
+  );
+  const average = (field: 'prior' | 'prediction') =>
+    (
+      paired.reduce((sum, e) => sum + f1(e[field] ?? [], e.actual), 0) / paired.length
+    ).toFixed(2);
+  const independentChange = paired.reduce(
+    (n, e) => n + Number(f1(e.prediction, e.actual) < 1),
+    0,
+  );
+  const edited = examples.filter((e) => e.source === 'edit').length;
+  const accepted = examples.filter((e) => e.source === 'accept').length;
+  const changed = examples.filter((e) => f1(e.prediction, e.actual) < 1);
+  return (
+    <section className="glass-panel space-y-4 rounded-2xl p-5 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="mr-auto font-bold">个人偏好学习</h3>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={reminders !== false}
+            onChange={(e) => useLearning.setState({ reminders: e.target.checked })}
+          />
+          听后提醒
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={() => useLearning.setState({ enabled: !enabled })}
+          />
+          本地学习
+        </label>
+        <button
+          className="accent-text disabled:opacity-40"
+          disabled={!examples.length && !Object.keys(plays ?? {}).length}
+          onClick={() => {
+            if (confirm('清空个人学习记录和权重？已保存的歌曲标签会保留。'))
+              useLearning.setState({ examples: [], plays: {} });
+          }}
+        >
+          重置学习
+        </button>
+      </div>
+      <p>
+        最近 {examples.length} 次反馈 · 标签有差异 {changed.length} 次 · 听后标注{' '}
+        {personal.length} 次
+      </p>
+      <p>
+        主动修改 {edited} 次 · 逐首采纳 {accepted} 次 · 批量采纳{' '}
+        {examples.filter((e) => e.source === 'batch').length} 次
+      </p>
+      {paired.length > 0 && (
+        <p>
+          听后自选与个性化预测有差异 {independentChange} / {paired.length} 次
+        </p>
+      )}
+      <p className="text-xs opacity-75">
+        仅在此浏览器学习。主动修改或确认标签后，影响后续推荐。关闭时暂停记录和个性化排序。
+      </p>
+      <h4 className="font-semibold">听后标注 · {paired.length} 首可对比</h4>
+      <p>
+        {paired.length
+          ? '标注前的推荐与本人选择的平均 F1 · 基础 ' +
+            average('prior') +
+            ' / 个性化 ' +
+            average('prediction')
+          : '正常听歌即可。保存听后标签时，会用保存前的建议做对比。'}
+      </p>
+      <p className="text-xs opacity-75">
+        只统计有基础评分的听后标注，使用反馈前的权重重算。批量采纳和跳过不计入。听满八成只影响点歌排序，不代表喜欢或特定情绪。
+      </p>
+      <h4 className="font-semibold">
+        采纳记录回顾 · 标签一致度 F1 · {pairs.length} 次模型增强反馈
+      </h4>
+      {pairs.length ? (
+        <div className="flex flex-wrap gap-4">
+          {(['baseline', 'hybrid', 'prediction'] as const).map((key, i) => (
+            <span key={key}>
+              {['本地', '混合', '混合＋偏好'][i]} ·
+              {(
+                pairs.reduce((sum, e) => sum + f1(e[key] ?? [], e.actual), 0) /
+                pairs.length
+              ).toFixed(2)}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs opacity-75">
+          确认模型增强标签后，可比较三种方法与最终标签的吻合程度。
+        </p>
+      )}
+    </section>
+  );
+}

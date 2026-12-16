@@ -1,3 +1,17 @@
+import { archiveStorage } from '../services/archiveStorage';
+const idSets = new WeakMap<Song[], Set<string>>();
+const savedSongs = new WeakMap<Song[], Song[]>();
+const savedTracks = new WeakMap<Song, Song>();
+function persistTrack(song: Song) {
+  if (!song.hasArchivedAudio) return song;
+  let saved = savedTracks.get(song);
+  if (!saved) {
+    saved = { ...song, audioUrl: '', coverUrl: undefined };
+    savedTracks.set(song, saved);
+  }
+  return saved;
+}
+import { genresOf } from '../modules/library/catalog';
 import { detectLanguage } from '../utils/language';
 import { readAudioTags } from '../utils/audioTags';
 import { create } from 'zustand';
@@ -360,6 +374,8 @@ export const useMusicStore = create<MusicStore>()(
         if (song.hasArchivedAudio) {
           try {
             await accessArchivedAudio('readwrite', (store) => {
+              store.delete('tags:1:' + songId);
+              store.delete('features:1:' + songId);
               store.delete('cover:track:' + songId);
               return store.delete(songId);
             });
@@ -775,6 +791,7 @@ export const useMusicStore = create<MusicStore>()(
     }),
     {
       name: 'echo-archive-storage',
+      storage: archiveStorage<Partial<MusicStoreState>>('songs'),
       version: 2,
       migrate: (persistedState, version) => {
         const base = getInitialState();
@@ -815,17 +832,22 @@ export const useMusicStore = create<MusicStore>()(
         };
       },
       partialize: (state) => {
-        const persistentSongs = state.songs
-          .filter(
-            (song) =>
-              song.hasArchivedAudio ||
-              (!song.isLocalBlob && !song.audioUrl.startsWith('blob:')),
-          )
-          .map((song) =>
-            song.hasArchivedAudio ? { ...song, audioUrl: '', coverUrl: undefined } : song,
-          );
-        const persistentIdSet = new Set(persistentSongs.map((s) => s.id));
-        const persistentQueue = state.queue.filter((id) => persistentIdSet.has(id));
+        const persistentSongs =
+          savedSongs.get(state.songs) ??
+          state.songs
+            .filter(
+              (song) =>
+                song.hasArchivedAudio ||
+                (!song.isLocalBlob && !song.audioUrl.startsWith('blob:')),
+            )
+            .map(persistTrack);
+        savedSongs.set(state.songs, persistentSongs);
+        const persistentIdSet =
+          idSets.get(persistentSongs) ?? new Set(persistentSongs.map((s) => s.id));
+        idSets.set(persistentSongs, persistentIdSet);
+        const persistentQueue = state.queue.every((id) => persistentIdSet.has(id))
+          ? state.queue
+          : state.queue.filter((id) => persistentIdSet.has(id));
         const persistentCurrentId =
           state.currentSongId && persistentIdSet.has(state.currentSongId)
             ? state.currentSongId
@@ -871,6 +893,12 @@ export const useMusicStore = create<MusicStore>()(
         return {
           ...currentState,
           ...incoming,
+          playlists: [
+            ...(incoming.playlists ?? currentState.playlists).filter(
+              (p) => p.status === 'all',
+            ),
+            ...PLAYLIST_SHORTCUTS.filter((p) => p.status !== 'all'),
+          ],
           songs: safeSongs,
           queue: safeQueue,
           currentSongId: safeCurrentId,
@@ -885,55 +913,71 @@ export async function restoreArchivedAudio() {
   const state = useMusicStore.getState();
   if (!state.songs.some((song) => song.hasArchivedAudio && !song.audioUrl)) return;
   let unavailable = false;
-  const songs = await Promise.all(
-    state.songs.map(async (song) => {
-      if (!song.hasArchivedAudio || song.audioUrl) return song;
-      try {
-        const file = await accessArchivedAudio<Blob | undefined>('readonly', (store) =>
-          store.get(song.id),
-        );
-        if (file) {
-          const tags = await readAudioTags(file);
-          const legacy =
-            song.artist === '未知歌手' &&
-            song.album === '本地导入' &&
-            song.language === '纯音乐';
-          const original = {
-            ...song,
-            ...(legacy && {
-              ...splitTitle(song.title),
-              album: '待补充',
-              language: '待补充' as const,
-            }),
-          };
-          return {
-            ...original,
-            ...(original.language === '待补充'
-              ? detectLanguage(
-                  tags.language,
-                  original.lrcRaw || tags.lyrics,
-                  original.title,
-                )
-              : {}),
-            artist:
-              original.artist === '未知歌手' && tags.artist
-                ? tags.artist
-                : original.artist,
-            album:
-              (!original.album || ['本地导入', '待补充'].includes(original.album)) &&
-              tags.album
-                ? tags.album
-                : original.album,
-            year: original.year || tags.year || 0,
-            coverUrl: tags.cover ? URL.createObjectURL(tags.cover) : undefined,
-            audioUrl: URL.createObjectURL(file),
-          };
-        }
-      } catch {
-        // Retain the archive entry so a transient storage failure does not erase its lyrics.
+  async function restore(song: Song): Promise<Song> {
+    if (!song.hasArchivedAudio || song.audioUrl) return song;
+    try {
+      const file = await accessArchivedAudio<Blob | undefined>('readonly', (store) =>
+        store.get(song.id),
+      );
+      if (file) {
+        const cached = await accessArchivedAudio<
+          Awaited<ReturnType<typeof readAudioTags>> | undefined
+        >('readonly', (store) => store.get('tags:1:' + song.id)).catch(() => undefined);
+        const tags = cached ?? (await readAudioTags(file));
+        if (!cached && Object.keys(tags).length)
+          await accessArchivedAudio('readwrite', (store) =>
+            store.put(tags, 'tags:1:' + song.id),
+          ).catch(() => undefined);
+        const legacy =
+          song.artist === '未知歌手' &&
+          song.album === '本地导入' &&
+          song.language === '纯音乐';
+        const original = {
+          ...song,
+          ...(legacy && {
+            ...splitTitle(song.title),
+            album: '待补充',
+            language: '待补充' as const,
+          }),
+        };
+        return {
+          ...original,
+          ...(original.language === '待补充'
+            ? detectLanguage(
+                tags.language,
+                original.lrcRaw || tags.lyrics,
+                original.title,
+              )
+            : {}),
+          artist:
+            original.artist === '未知歌手' && tags.artist ? tags.artist : original.artist,
+          album:
+            (!original.album || ['本地导入', '待补充'].includes(original.album)) &&
+            tags.album
+              ? tags.album
+              : original.album,
+          year: original.year || tags.year || 0,
+          coverUrl: tags.cover ? URL.createObjectURL(tags.cover) : undefined,
+          rawGenres: tags.rawGenres,
+          genres: original.genres ?? genresOf(tags.rawGenres),
+          bpm: original.bpm || tags.bpm,
+          audioUrl: URL.createObjectURL(file),
+        };
       }
-      unavailable = true;
-      return song;
+    } catch {
+      // Retain the archive entry so a transient storage failure does not erase its lyrics.
+    }
+    unavailable = true;
+    return song;
+  }
+  const songs = state.songs.slice();
+  let index = 0;
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      while (index < songs.length) {
+        const i = index++;
+        songs[i] = await restore(songs[i]);
+      }
     }),
   );
   useMusicStore.setState({

@@ -26,7 +26,9 @@ test('imports audio first, supplements lyrics, and confirms duplicate titles', a
   await page.getByRole('button', { name: '保存歌词' }).click();
   await page.reload();
   await expect(track).not.toContainText('已复核');
-  await page.getByLabel('显示复核状态列').click();
+  await page.getByLabel('自定义显示列').click();
+  await page.getByRole('dialog').getByLabel('复核状态').check();
+  await page.getByText('完成', { exact: true }).click();
   await expect(track).toContainText('已复核');
   page.once('dialog', (dialog) => dialog.dismiss());
   await upload.setInputFiles('public/audio/song-01.wav');
@@ -142,8 +144,10 @@ test('filters the library, queues a track and plays audio', async ({ page }) => 
   await expect(
     queuedTrack.getByRole('button', { name: '加入队列', exact: true }),
   ).toBeEnabled();
-  await page.getByLabel('显示复核状态列').click();
-  await expect(page.getByLabel('隐藏复核状态列')).toBeVisible();
+  await page.getByLabel('自定义显示列').click();
+  await page.getByRole('dialog').getByLabel('复核状态').check();
+  await page.getByText('完成', { exact: true }).click();
+  await expect(page.getByText('复核状态', { exact: true })).toBeVisible();
   await queuedTrack.getByRole('button', { name: '加入队列', exact: true }).click();
   await expect(queuedTrack.getByRole('button', { name: '已入队' })).toBeDisabled();
   await queuedTrack.getByRole('button', { name: /^播放 / }).click();
@@ -219,10 +223,12 @@ test('custom metadata and covers survive reload', async ({ page }) => {
   await expect(page.getByAltText('曲库封面')).toBeVisible();
   await page.getByLabel('恢复默认封面 · 曲库').click();
   await expect(page.getByAltText('曲库封面')).toHaveCount(0);
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
   await page.getByRole('button', { name: '法语', exact: true }).click();
   await page.getByRole('button', { name: '悠闲', exact: true }).click();
-  await page.getByText('按语种查看').click();
-  await expect(page.getByText('法语 · 1 首')).toBeVisible();
+  await page.getByLabel('关闭面板').click();
+  await page.getByLabel('更多分组').selectOption('language');
+  await expect(page.locator('strong[title=法语] + span')).toHaveText('1 首');
   await page.getByRole('button', { name: /数据统计/ }).click();
   await expect(page.getByText('悠闲', { exact: true })).toBeVisible();
 });
@@ -292,4 +298,111 @@ test('浏览器媒体暂停与恢复同步播放器图标', async ({ page }) => 
   await button('展开全屏沉浸式播放浮层').click();
   await audio.evaluate((el) => (el as HTMLAudioElement).pause());
   await expect(button('全屏播放')).toBeVisible();
+});
+
+test('本地情绪推荐、模型授权与采纳持久化', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/api/mood', async (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: { model: 'test', host: 'mock.local' } });
+    calls++;
+    expect(Object.keys(route.request().postDataJSON()).sort()).toEqual([
+      'features',
+      'lyrics',
+      'title',
+    ]);
+    return route.fulfill({ json: ['雨天'] });
+  });
+  await page.goto('/');
+  const upload = page.getByLabel('导入本地音频和同名 LRC');
+  await upload.evaluate(async (el) => {
+    const files = new DataTransfer();
+    files.items.add(
+      new File([await (await fetch('/audio/song-01.wav')).blob()], '情绪测试.wav', {
+        type: 'audio/wav',
+      }),
+    );
+    files.items.add(new File(['[00:01.00]从前童年的回忆'], '情绪测试.lrc'));
+    (el as HTMLInputElement).files = files.files;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.getByLabel('自定义显示列').click();
+  await page.getByRole('dialog').getByLabel('情绪标签').check();
+  await page.getByText('完成', { exact: true }).click();
+  const row = page.getByRole('listitem').filter({ hasText: '情绪测试' });
+  await expect(row.getByText(/怀旧/).filter({ visible: true })).toBeVisible();
+  await expect(row.getByText(/条建议|推测/)).toHaveCount(0);
+  await expect(page.getByText('操作', { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(row.getByText(/怀旧/).filter({ visible: true })).toBeVisible();
+  await row.getByLabel('情绪推荐 情绪测试').click();
+  const dialog = page.getByRole('dialog', { name: '情绪推荐' });
+  await expect(dialog.getByText('怀旧', { exact: true })).toBeVisible();
+  expect(calls).toBe(0);
+  page.once('dialog', (d) => d.accept());
+  await dialog.getByText('模型增强').click();
+  await expect(dialog.getByText(/模型与本地综合/)).toBeVisible();
+  expect(calls).toBe(1);
+  await dialog.getByText('采纳所选').click();
+  await page.reload();
+  await expect(row.getByText(/雨天/).filter({ visible: true })).toBeVisible();
+  await expect(row.getByText(/怀旧/).filter({ visible: true })).toBeVisible();
+});
+
+test('固定复核入口与年份分组', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const group = page.getByRole('region', { name: '歌词复核' });
+  await expect(group.getByRole('button')).toHaveCount(2);
+  await group.getByText('待复核').click();
+  await expect(page.getByRole('heading', { name: '待复核' })).toBeVisible();
+  await group.getByText('已复核').click();
+  await expect(page.getByRole('heading', { name: '已复核' })).toBeVisible();
+  await page.getByLabel('更多分组').selectOption('year');
+  await page.getByText('播放此年份').first().click();
+  await expect(page.getByText(/正在播放 .* 年 ·/).first()).toBeVisible();
+});
+
+test('曲风和年份组合筛选、显示偏好与点歌增强', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/dj', (route) => {
+    requests++;
+    const body = route.request().postDataJSON();
+    expect(body.candidates).toHaveLength(1);
+    expect(body.candidates[0].title).toBe('稻香');
+    return route.fulfill({ json: [{ index: 0, reason: '符合你的年份与曲风要求' }] });
+  });
+  await page.goto('/');
+  await page.getByLabel('编辑歌曲信息').first().click();
+  await page.getByLabel('曲风', { exact: true }).fill('rnb,Blues');
+  await page.getByText('保存信息').click();
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByText('R&B', { exact: true }).click();
+  await drawer.getByLabel('起始年份').fill('2000');
+  await drawer.getByLabel('结束年份').fill('2010');
+  await drawer.getByText('查看 1 首').click();
+  await expect(page.locator('main li')).toHaveCount(1);
+  await page.getByLabel('自定义显示列').click();
+  await drawer.getByLabel('曲风').check();
+  await drawer.getByText('完成').click();
+  await page.reload();
+  await expect(page.locator('main li').first()).toContainText('R&B · 蓝调');
+  await page.getByRole('button', { name: 'AI 点歌', exact: true }).click();
+  await page.getByLabel('点歌描述').fill('2000 到 2010 年国语 R&B');
+  await page.getByText('本地点歌').click();
+  await expect(page.locator('main strong')).toHaveText('稻香');
+  expect(requests).toBe(0);
+  page.once('dialog', (d) => d.accept());
+  await page.getByText('模型增强').click();
+  await expect(page.getByText('符合你的年份与曲风要求')).toBeVisible();
+  expect(requests).toBe(1);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    const row = page.getByRole('button', { name: '播放 稻香', exact: true });
+    await expect(row.locator('svg')).toHaveCount(0);
+    await page.getByText('符合你的年份与曲风要求').click();
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await row.press('Space');
+  }
 });

@@ -1,3 +1,5 @@
+import { recordFeedback } from '../../services/learning';
+import { genresOf, genreAliases } from './catalog';
 import { languages, moods } from './metadata';
 import { useEffect, useRef, useState } from 'react';
 import type { Song } from '../../types/music';
@@ -36,11 +38,30 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
             title,
             artist: String(values.get('artist')).trim() || '未知歌手',
             album: String(values.get('album')).trim() || '待补充',
+            genres: genresOf([String(values.get('genres'))]),
             year: Number(values.get('year')) || 0,
-            languageInferred: false,
+            languageInferred: language === song.language ? song.languageInferred : false,
             language: language.trim() || '待补充',
-            moods: [...new Set([...tags, draft.trim()].filter(Boolean))],
+            ...(tags !== song.moods || draft.trim()
+              ? {
+                  moods: [...new Set([...tags, draft.trim()].filter(Boolean))],
+                  autoMoods: false,
+                  moodOrigin: 'edit' as const,
+                  moodSuggestion: null,
+                }
+              : {}),
           };
+          if (changes.moods)
+            recordFeedback(
+              {
+                ...song,
+                genres: changes.genres,
+                language: changes.language,
+                artist: changes.artist,
+              },
+              changes.moods,
+              true,
+            );
           useMusicStore.setState((state) => {
             const songs = state.songs.map((item) =>
               item.id === song.id ? { ...item, ...changes } : item,
@@ -67,6 +88,21 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
             />
           </label>
         ))}
+        <label className="block text-sm">
+          曲风
+          <input
+            className="mt-1 block w-full rounded-lg border border-slate-400/30 bg-transparent p-2"
+            list="genres"
+            name="genres"
+            placeholder="多个曲风用逗号分隔"
+            defaultValue={song.genres?.join('，')}
+          />
+          <datalist id="genres">
+            {Object.keys(genreAliases).map((g) => (
+              <option value={g} key={g} />
+            ))}
+          </datalist>
+        </label>
         <label className="block text-sm">
           发行年份
           <input

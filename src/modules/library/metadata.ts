@@ -8,7 +8,18 @@ export const colors: Record<LanguageTag, string> = {
   待补充: 'from-slate-400 to-indigo-900',
 };
 export const languages = Object.keys(colors) as LanguageTag[];
-export const moods: MoodTag[] = ['治愈', '深夜', '专注', '轻快', '燃系', '怀旧', '雨天'];
+export const scenes = ['深夜', '专注', '雨天'];
+export const moods: MoodTag[] = [
+  '治愈',
+  '轻快',
+  '燃系',
+  '怀旧',
+  '浪漫',
+  '伤感',
+  '平静',
+  '紧张',
+  ...scenes,
+];
 
 export function splitTitle(name: string) {
   const parts = /^(.+?)\s+-\s+(.+)$/.exec(name);

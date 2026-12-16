@@ -10,6 +10,9 @@ export async function readAudioTags(file: Blob) {
         ? new Blob([new Uint8Array(picture.data)], { type: picture.format })
         : undefined;
     return {
+      rawGenres: common.genres,
+      bpm: common.bpm,
+      genre: common.genres?.join(' '),
       language: common.language,
       lyrics: common.lyrics
         ?.map((line) => line.text || line.syncText?.map((word) => word.text).join(' '))

@@ -1,3 +1,4 @@
+import { ListeningFeedback } from './ListeningFeedback';
 import {
   ListMusic,
   Loader2,
@@ -184,6 +185,7 @@ export function GlobalPlayer() {
 
   return (
     <>
+      <ListeningFeedback audio={audioRef} />
       {/* 全站唯一全局 <audio> 实例（严禁其他模块新建 <audio>） */}
       <audio
         ref={audioRef}
@@ -264,11 +266,11 @@ export function GlobalPlayer() {
 
       <footer
         ref={playerBarRef}
-        className="glass-player fixed bottom-3 left-3 right-3 z-40 h-[82px] rounded-2xl px-4 backdrop-blur-xl ring-1 ring-white/15 sm:px-6"
+        className="glass-player fixed bottom-3 left-3 right-3 z-40 h-[132px] md:h-[82px] rounded-2xl px-4 backdrop-blur-xl ring-1 ring-white/15 sm:px-6"
       >
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 sm:gap-4">
+        <div className="mx-auto grid h-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 md:flex md:justify-between md:gap-4">
           {/* 左栏：可点击展开全屏浮层的封面 + 歌名 + 播放态声波 + 歌手 + 单行实时歌词预览 */}
-          <div className="flex min-w-0 items-center gap-3 sm:w-72 lg:w-80">
+          <div className="flex min-w-0 items-center gap-3 md:w-56 lg:w-80">
             <button
               type="button"
               disabled={!currentSong}
@@ -359,7 +361,7 @@ export function GlobalPlayer() {
           </div>
 
           {/* 中栏：播放模式 + 上下曲 + 主播放键(含缓冲loading) + 分层 4px 进度条(isSeeking锁) */}
-          <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-1">
+          <div className="col-span-2 row-start-2 flex min-w-0 flex-1 flex-col items-center justify-center gap-1">
             <div className="flex items-center gap-2.5 sm:gap-3.5">
               <button
                 type="button"
@@ -429,7 +431,7 @@ export function GlobalPlayer() {
           </div>
 
           {/* 右栏：词入口 + 静音/音量滑块 + 播放队列按钮(带数量角标) */}
-          <div className="flex items-center justify-end gap-2 sm:w-64 lg:w-72">
+          <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 md:w-56 lg:w-72">
             <button
               type="button"
               disabled={!currentSong}
