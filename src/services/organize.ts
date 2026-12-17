@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware';
 import { useMusicStore } from '../store/useMusicStore';
 import { moods } from '../modules/library/metadata';
 import { genresOf } from '../modules/library/catalog';
-import { knownLanguage, resolveLanguageSuggestion } from '../utils/language';
+import { detectVocal, knownLanguage, resolveLanguageSuggestion } from '../utils/language';
 import type { Song } from '../types/music';
 import { inspectSong } from './mood';
 import { rankMoods, topTags } from '../utils/mood';
@@ -17,6 +17,7 @@ export const labels = {
   artist: '歌手',
   album: '专辑',
   year: '年份',
+  vocal: '人声',
 };
 export type Key = keyof typeof labels;
 export const keys = Object.keys(labels) as Key[];
@@ -106,6 +107,8 @@ export function sanitize(data: Record<string, unknown>, fields: Key[]) {
         v <= new Date().getFullYear()
       )
         patch.year = v;
+    } else if (k === 'vocal') {
+      if (v === '有词' || v === '纯音乐') patch.vocal = v;
     } else if (k === 'moods' || k === 'genres') {
       if (!Array.isArray(v)) continue;
       const list = [
@@ -160,17 +163,23 @@ async function analyze(song: Song, fields: Key[]) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error();
   const result = sanitize(data, fields);
   if (Object.keys(data).length && !Object.keys(result).length) throw Error();
+  if (result.language === '纯音乐' && fields.includes('vocal')) {
+    if (detectVocal(e.language, clean) === '纯音乐') result.vocal = '纯音乐';
+  }
   if (result.language) {
     const language = resolveLanguageSuggestion(result.language, clean, e.language);
     if (language) result.language = language;
     else delete result.language;
   }
+  if (result.vocal && result.vocal !== detectVocal(e.language, clean))
+    delete result.vocal;
   const file: Patch = {
     artist: e.artist,
     album: e.album,
     year: e.year,
     genres: genresOf(e.rawGenres),
     language: knownLanguage(e.language),
+    vocal: detectVocal(e.language, clean),
   };
   return {
     result,
@@ -293,6 +302,10 @@ export function trusted(r: Row, k: Key) {
   if (!value) return false;
   if (k === 'year' && r.reference?.year && r.reference.year !== value) return false;
   if (k === 'moods') return !r.original.moods?.length && same(value, predict(r.local));
+  if (k === 'vocal')
+    return (
+      (!r.original.vocal || r.original.vocal === '未知') && same(value, r.file?.vocal)
+    );
   return (
     (!r.original[k] ||
       ['待补充', '未知歌手', '本地导入', ''].includes(String(r.original[k]))) &&
@@ -350,7 +363,7 @@ export function apply(id?: string, choice?: Patch, undo = false, trainBatch = fa
         examples = [...examples, ex];
       }
     }
-    if (!undo && patch.language) patch.languageInferred = false;
+    if (!undo && (patch.language || patch.vocal)) patch.languageInferred = false;
     if (undo) examples = examples.filter((e) => e.batch !== job.batch || e.id !== r.id);
     const next = { ...s, ...patch };
     // Restore optional fields omitted by JSON serialization.

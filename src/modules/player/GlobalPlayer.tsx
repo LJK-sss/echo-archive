@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMusicStore } from '../../store/useMusicStore';
 import { findActiveLrcIndex, parseLrc } from '../../utils/lrc';
+import { displayLanguage } from '../../utils/language';
 import { PlayQueueDrawer } from './PlayQueueDrawer';
 import { ProgressBar, VolumeControl } from './PlayerSliders';
 import { PLAY_MODE_META, playerRuntime, useAudioDuration } from './playerShared';
@@ -345,7 +346,7 @@ export function GlobalPlayer() {
 
               <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 {currentSong
-                  ? `${currentSong.artist} · ${currentSong.language}`
+                  ? `${currentSong.artist} · ${displayLanguage(currentSong)}`
                   : '等待播放'}
               </div>
 

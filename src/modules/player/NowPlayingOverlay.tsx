@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMusicStore } from '../../store/useMusicStore';
 import { findActiveLrcIndex, parseLrc } from '../../utils/lrc';
+import { displayLanguage } from '../../utils/language';
 import { PlayQueueDrawer } from './PlayQueueDrawer';
 import { ProgressBar, VolumeControl } from './PlayerSliders';
 import { PLAY_MODE_META, useAudioDuration } from './playerShared';
@@ -231,7 +232,7 @@ export function NowPlayingOverlay() {
             <span>{isPlaying ? '正在播放 · 沉浸模式' : '已暂停 · 沉浸模式'}</span>
           </span>
           <span className="hidden rounded-full bg-black/5 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-300 sm:inline-flex">
-            {currentSong.language}
+            {displayLanguage(currentSong)}
           </span>
         </div>
 

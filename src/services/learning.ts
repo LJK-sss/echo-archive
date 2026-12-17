@@ -37,6 +37,7 @@ export function features(song: Song, base: string[]) {
   return [
     'artist:' + song.artist,
     'language:' + song.language,
+    'vocal:' + (song.vocal ?? '未知'),
     ...(song.genres ?? []).map((g) => 'genre:' + g),
     ...base.map((t) => 'cue:' + t),
     ...(song.bpm ? ['tempo:' + Math.round(song.bpm / 25)] : []),

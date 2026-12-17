@@ -6,7 +6,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseFile } from 'music-metadata';
-import { detectLanguage } from '../src/utils/language';
+import { detectLanguage, detectVocal, isInstrumentalTag } from '../src/utils/language';
+import type { VocalTag } from '../src/types/music';
 
 declare const process: { argv: string[]; cwd: () => string };
 
@@ -122,8 +123,10 @@ type Sample = {
   artist: string;
   truth: string;
   hasLrc: boolean;
+  tag: string;
   legacy: string;
   next: string;
+  vocal: VocalTag;
 };
 
 async function main() {
@@ -159,8 +162,10 @@ async function main() {
       artist,
       truth,
       hasLrc: !!lrc,
+      tag,
       legacy: legacyDetect(tag, lyrics, title),
       next: detectLanguage(tag, lyrics).language,
+      vocal: detectVocal(tag, lyrics),
     });
   }
 
@@ -224,6 +229,21 @@ async function main() {
     legacyWrong.length
       ? legacyWrong.map((s) => `${s.truth}→${s.legacy}`).join(', ')
       : '无',
+  );
+
+  const pure = samples.filter((s) => s.truth === '纯音乐');
+  const others = samples.filter((s) => s.truth !== '纯音乐');
+  const vocalCount = (list: Sample[], vocal: VocalTag) =>
+    list.filter((s) => s.vocal === vocal).length;
+  console.log('\n[两维拆分：有无人声]');
+  console.log(
+    `带器乐文件标签(zxx)的歌曲: ${samples.filter((s) => isInstrumentalTag(s.tag)).length} 首`,
+  );
+  console.log(
+    `清单纯音乐 ${pure.length} 首: 标为纯音乐 ${vocalCount(pure, '纯音乐')} · 有词 ${vocalCount(pure, '有词')} · 未知 ${vocalCount(pure, '未知')}`,
+  );
+  console.log(
+    `非纯音乐 ${others.length} 首: 误标纯音乐 ${vocalCount(others, '纯音乐')} · 有词 ${vocalCount(others, '有词')} · 未知 ${vocalCount(others, '未知')}`,
   );
 }
 

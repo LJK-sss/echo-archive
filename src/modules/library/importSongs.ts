@@ -1,5 +1,5 @@
 import { genresOf } from './catalog';
-import { detectLanguage } from '../../utils/language';
+import { detectLanguage, detectVocal } from '../../utils/language';
 import { readAudioTags, resolveTrackInfo } from '../../utils/audioTags';
 import type { Song } from '../../types/music';
 import { accessArchivedAudio } from '../../utils/archivedAudio';
@@ -79,13 +79,15 @@ export async function importSongs(files: File[], existing: Song[]) {
     titles.add(normalize(title));
     const coverUrl = tags.cover ? URL.createObjectURL(tags.cover) : undefined;
     const durationSec = tags.duration || (await readDuration(file));
+    const lyricsText = lrcRaw || tags.lyrics;
     songs.push({
       id,
       title,
       artist,
       album,
       year,
-      ...detectLanguage(tags.language, lrcRaw || tags.lyrics),
+      ...detectLanguage(tags.language, lyricsText),
+      vocal: detectVocal(tags.language, lyricsText),
       moods: [],
       durationSec,
       coverGradient: 'from-indigo-500 to-slate-800',

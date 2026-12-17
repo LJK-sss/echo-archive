@@ -1,5 +1,6 @@
 import type { Song } from '../../types/music';
 import { formatDisplayTime } from '../../utils/lrc';
+import { displayLanguage } from '../../utils/language';
 export const genreAliases: Record<string, string[]> = {
   流行: ['pop', '流行', '流行乐'],
   摇滚: ['rock', '摇滚'],
@@ -33,7 +34,8 @@ export function genresOf(values: string[] = []) {
 export const columns: Record<string, (s: Song) => string> = {
   歌手: (s) => s.artist,
   专辑: (s) => s.album,
-  语种: (s) => s.language,
+  语种: (s) => displayLanguage(s),
+  人声: (s) => s.vocal ?? '未知',
   曲风: (s) => s.genres?.join(' · ') || '—',
   情绪标签: (s) => s.moods.join(' · ') || '—',
   年份: (s) => String(s.year || '—'),

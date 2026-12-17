@@ -12,7 +12,7 @@ function persistTrack(song: Song) {
   return saved;
 }
 import { genresOf } from '../modules/library/catalog';
-import { detectLanguage } from '../utils/language';
+import { detectLanguage, detectVocal, normalizeSongVocal } from '../utils/language';
 import { readAudioTags } from '../utils/audioTags';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -25,6 +25,7 @@ import type {
   PlayMode,
   Song,
   StylePreset,
+  VocalTag,
   ThemeMode,
 } from '../types/music';
 import { shiftLrcOffset } from '../utils/lrc';
@@ -32,11 +33,13 @@ import { accessArchivedAudio } from '../utils/archivedAudio';
 import { splitTitle } from '../modules/library/metadata';
 
 function cloneInitialSongs(): Song[] {
-  return MOCK_SONGS.map((song) => ({
-    ...song,
-    moods: [...song.moods],
-    aura: { ...song.aura },
-  }));
+  return MOCK_SONGS.map((song) =>
+    normalizeSongVocal({
+      ...song,
+      moods: [...song.moods],
+      aura: { ...song.aura },
+    }),
+  );
 }
 
 function resolveCurrentSong(songs: Song[], currentSongId: string | null): Song | null {
@@ -67,6 +70,7 @@ function getInitialState(): MusicStoreState {
     searchQuery: '',
     searchMode: 'fuzzy',
     selectedLanguages: [],
+    selectedVocals: [],
     selectedMoods: [],
     lyricsModalSongId: null,
     isNowPlayingOpen: false,
@@ -571,6 +575,9 @@ export const useMusicStore = create<MusicStore>()(
                   ...(song.language === '待补充' || song.languageInferred
                     ? detectLanguage('', newLrcRaw)
                     : {}),
+                  ...(!song.vocal || song.vocal === '未知'
+                    ? { vocal: detectVocal('', newLrcRaw) }
+                    : {}),
                   lrcRaw: newLrcRaw,
                   lyricsStatus: 'reviewed' as const,
                 }
@@ -632,6 +639,7 @@ export const useMusicStore = create<MusicStore>()(
           activeShortcutId: shortcut.id,
           searchQuery: '',
           selectedLanguages: [],
+          selectedVocals: [],
           selectedMoods: [...shortcut.moods],
           statusFilter: shortcut.status,
         });
@@ -650,6 +658,13 @@ export const useMusicStore = create<MusicStore>()(
             : [...state.selectedLanguages, lang],
         })),
 
+      toggleVocalFilter: (vocal: VocalTag) =>
+        set((state) => ({
+          selectedVocals: state.selectedVocals.includes(vocal)
+            ? state.selectedVocals.filter((item) => item !== vocal)
+            : [...state.selectedVocals, vocal],
+        })),
+
       toggleMoodFilter: (mood: MoodTag) =>
         set((state) => ({
           selectedMoods: state.selectedMoods.includes(mood)
@@ -663,6 +678,7 @@ export const useMusicStore = create<MusicStore>()(
           statusFilter: 'all',
           searchQuery: '',
           selectedLanguages: [],
+          selectedVocals: [],
           selectedMoods: [],
         }),
 
@@ -792,7 +808,7 @@ export const useMusicStore = create<MusicStore>()(
     {
       name: 'echo-archive-storage',
       storage: archiveStorage<Partial<MusicStoreState>>('songs'),
-      version: 2,
+      version: 3,
       migrate: (persistedState, version) => {
         const base = getInitialState();
         const incoming =
@@ -818,11 +834,16 @@ export const useMusicStore = create<MusicStore>()(
                 !existing.some((old) => old.audioUrl === song.audioUrl),
             )
             .map((song) => ({ ...song, id: 'mp3-' + song.id }));
-          return { ...incoming, songs: [...existing, ...additions] };
+          return {
+            ...incoming,
+            songs: [...existing, ...additions].map((song) => normalizeSongVocal(song)),
+          };
         }
 
         return {
-          songs: Array.isArray(incoming.songs) ? incoming.songs : base.songs,
+          songs: (Array.isArray(incoming.songs) ? incoming.songs : base.songs).map(
+            (song) => normalizeSongVocal(song),
+          ),
           queue: Array.isArray(incoming.queue) ? incoming.queue : base.queue,
           currentSongId: incoming.currentSongId ?? fallbackCurrentId,
           playMode: incoming.playMode ?? base.playMode,
@@ -931,19 +952,24 @@ export async function restoreArchivedAudio() {
         const legacy =
           song.artist === '未知歌手' &&
           song.album === '本地导入' &&
-          song.language === '纯音乐';
+          (song.language === '纯音乐' || song.vocal === '纯音乐');
         const original = {
           ...song,
           ...(legacy && {
             ...splitTitle(song.title),
             album: '待补充',
             language: '待补充' as const,
+            vocal: '纯音乐' as const,
           }),
         };
+        const lyricsText = original.lrcRaw || tags.lyrics;
         return {
           ...original,
           ...(original.language === '待补充'
-            ? detectLanguage(tags.language, original.lrcRaw || tags.lyrics)
+            ? detectLanguage(tags.language, lyricsText)
+            : {}),
+          ...(!original.vocal || original.vocal === '未知'
+            ? { vocal: detectVocal(tags.language, lyricsText) }
             : {}),
           artist:
             original.artist === '未知歌手' && tags.artist ? tags.artist : original.artist,

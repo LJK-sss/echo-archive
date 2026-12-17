@@ -4,6 +4,7 @@ import type { Song } from '../types/music';
 import { useEffect, useRef, useState } from 'react';
 import type { PlaylistShortcutOption } from '../data/mockSongs';
 import { useMusicStore } from '../store/useMusicStore';
+import { displayLanguage } from '../utils/language';
 
 function source(song: Song) {
   return song.hasArchivedAudio || song.isLocalBlob ? '本地导入' : '内置示例';
@@ -13,7 +14,7 @@ const categories: Record<string, (song: Song) => string[]> = {
   专辑: (s) => [s.album],
   年份: (s) => [s.year ? String(s.year) : '待补充'],
   曲风: (s) => (s.genres?.length ? s.genres : ['未标注']),
-  语种: (s) => [s.language],
+  语种: (s) => [displayLanguage(s)],
   情绪: (s) => (s.moods.length ? s.moods : ['未标注']),
   来源: (s) => [source(s)],
   复核: (s) => [s.lyricsStatus === 'reviewed' ? '已复核' : '待复核'],
@@ -197,7 +198,7 @@ export function PlaylistEditor({
                       {song.title} · {song.artist}
                     </span>
                     <span className="block truncate text-xs opacity-75">
-                      {song.album} · {song.language} ·{' '}
+                      {song.album} · {displayLanguage(song)} ·{' '}
                       {song.moods.join(' / ') || '未标注'}
                     </span>
                   </span>

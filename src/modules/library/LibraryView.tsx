@@ -8,7 +8,8 @@ import { Sparkles } from 'lucide-react';
 import { recommend } from '../../services/mood';
 import { CoverPicker } from './CoverPicker';
 import { Music, Upload, Search, RotateCcw, Pencil, Plus, AudioLines } from 'lucide-react';
-import { colors, languages, moods, scenes } from './metadata';
+import { colors, languages, moods, scenes, vocals } from './metadata';
+import { displayLanguage } from '../../utils/language';
 import { TrackDetails } from './TrackDetails';
 import type { Song } from '../../types/music';
 import { Columns3, Check, FilePenLine, ListPlus, Play, Trash2, X } from 'lucide-react';
@@ -33,6 +34,7 @@ export function LibraryView() {
       searchMode: state.searchMode,
       statusFilter: state.statusFilter,
       selectedLanguages: state.selectedLanguages,
+      selectedVocals: state.selectedVocals,
       selectedMoods: state.selectedMoods,
       addImportedSongs: state.addImportedSongs,
       showToast: state.showToast,
@@ -41,6 +43,7 @@ export function LibraryView() {
       setStatusFilter: state.setStatusFilter,
       resetFilters: state.resetFilters,
       toggleLanguageFilter: state.toggleLanguageFilter,
+      toggleVocalFilter: state.toggleVocalFilter,
       toggleMoodFilter: state.toggleMoodFilter,
       addManyToQueue: state.addManyToQueue,
       playSong: state.playSong,
@@ -93,6 +96,10 @@ export function LibraryView() {
       label,
       remove: () => store.toggleLanguageFilter(label),
     })),
+    ...store.selectedVocals.map((label) => ({
+      label,
+      remove: () => store.toggleVocalFilter(label),
+    })),
     ...store.selectedMoods.map((label) => ({
       label,
       remove: () => store.toggleMoodFilter(label),
@@ -131,6 +138,7 @@ export function LibraryView() {
           song.album,
           song.year ? String(song.year) : '待补充',
           song.language,
+          song.vocal ?? '未知',
           ...song.moods,
         ].map((value) => value.toLocaleLowerCase())
       : [];
@@ -143,6 +151,8 @@ export function LibraryView() {
       matchesQuery &&
       (!store.selectedLanguages.length ||
         store.selectedLanguages.includes(song.language)) &&
+      (!store.selectedVocals.length ||
+        store.selectedVocals.includes(song.vocal ?? '未知')) &&
       (!selectedScenes.length ||
         selectedScenes.some((tag) => song.moods.includes(tag))) &&
       (!selectedFeelings.length ||
@@ -191,7 +201,9 @@ export function LibraryView() {
           ? song.year
             ? song.year + ' 年'
             : '年份待补充'
-          : song[view];
+          : view === 'language'
+            ? displayLanguage(song)
+            : (song[view as 'album' | 'artist'] ?? '待补充');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)?.push(song);
   }
@@ -428,6 +440,21 @@ export function LibraryView() {
                       onClick={() => store.toggleLanguageFilter(lang)}
                     >
                       {lang}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-2 border-r border-slate-400/50 pr-3 text-sm font-bold">
+                    人声
+                  </span>
+                  {vocals.map((vocal) => (
+                    <button
+                      key={vocal}
+                      className={chip}
+                      aria-pressed={store.selectedVocals.includes(vocal)}
+                      onClick={() => store.toggleVocalFilter(vocal)}
+                    >
+                      {vocal}
                     </button>
                   ))}
                 </div>
@@ -707,9 +734,11 @@ export function LibraryView() {
                             name={song.title}
                             className={
                               'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br font-bold text-white ' +
-                              (languages.includes(song.language)
-                                ? colors[song.language]
-                                : 'from-indigo-500 to-teal-500')
+                              (languages.includes(displayLanguage(song))
+                                ? colors[displayLanguage(song)]
+                                : song.vocal === '纯音乐'
+                                  ? 'from-lime-500 to-teal-600'
+                                  : 'from-indigo-500 to-teal-500')
                             }
                           >
                             {song.hasArchivedAudio && song.coverUrl ? (
@@ -718,10 +747,10 @@ export function LibraryView() {
                                 src={song.coverUrl}
                                 className="h-full w-full object-cover"
                               />
-                            ) : song.language === '待补充' ? (
+                            ) : ['待补充', '纯音乐'].includes(displayLanguage(song)) ? (
                               '♪'
                             ) : (
-                              Array.from(song.language)[0]
+                              Array.from(displayLanguage(song))[0]
                             )}
                           </CoverPicker>
                           <div className="min-w-0">

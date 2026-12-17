@@ -1,3 +1,5 @@
+import type { VocalTag } from '../types/music';
+
 const languages = new Map<string, string>();
 for (const [name, codes] of Object.entries({
   国语: 'cmn mandarin 国语 普通话 中文',
@@ -8,7 +10,6 @@ for (const [name, codes] of Object.entries({
   法语: 'fr fra fre french 法语',
   西班牙语: 'es spa spanish 西班牙语',
   德语: 'de deu ger german 德语',
-  纯音乐: 'zxx',
 }))
   for (const code of codes.split(' ')) languages.set(code, name);
 
@@ -20,13 +21,71 @@ export function knownLanguage(tag = '') {
   return languages.get(tag.trim().toLowerCase().split(/[-_]/)[0]);
 }
 
+/** 字幕组、制作名单等说明行不是歌词证据 */
+const CREDIT_LINE =
+  /字幕|作词|作曲|编曲|制作人|混音|母带|原唱|翻唱|翻自|未经许可|请欣赏|纯音乐|♪/;
+
+function lyricText(lyrics = '') {
+  return lyrics
+    .normalize('NFKC')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\[[^\]]*\]/g, ' '))
+    .filter((line) => !CREDIT_LINE.test(line))
+    .join(' ')
+    .replace(INTERJECTIONS, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function hasLyricText(lyrics = '') {
+  return lyricText(lyrics).length >= 2;
+}
+
+/** 文件标签是否明确标注为无词/器乐（ID3 的 zxx 或中文“纯音乐”） */
+export function isInstrumentalTag(tag = '') {
+  const raw = tag.trim().toLowerCase();
+  return raw === '纯音乐' || raw.split(/[-_]/)[0] === 'zxx';
+}
+
+/** 有无人声维度：只认文件明确标签或有效歌词文本，其余一律“未知” */
+export function detectVocal(tag = '', lyrics = ''): VocalTag {
+  if (isInstrumentalTag(tag)) return '纯音乐';
+  return hasLyricText(lyrics) ? '有词' : '未知';
+}
+
+/** 展示用名称：纯音乐不再占用语种字段 */
+export function displayLanguage(song: { language: string; vocal?: VocalTag }) {
+  return song.vocal === '纯音乐' ? '纯音乐' : song.language || '待补充';
+}
+
+/**
+ * 旧数据迁移到两维：language 里的“纯音乐”移到 vocal；
+ * 没有歌词却靠标题猜出的语种（languageInferred）回到“待补充”。
+ */
+export function normalizeSongVocal<
+  T extends {
+    language: string;
+    lrcRaw?: string;
+    vocal?: VocalTag;
+    languageInferred?: boolean;
+  },
+>(song: T): T & { vocal: VocalTag } {
+  const lyrics = song.lrcRaw ?? '';
+  if (song.language === '纯音乐') {
+    return { ...song, language: '待补充', vocal: '纯音乐' as const };
+  }
+  const vocal = song.vocal ?? detectVocal('', lyrics);
+  if (song.languageInferred && !hasLyricText(lyrics)) {
+    return { ...song, vocal, language: '待补充', languageInferred: false };
+  }
+  return { ...song, vocal };
+}
+
 export function detectLanguage(tag = '', lyrics = '') {
   const explicit = knownLanguage(tag);
   if (explicit) return { language: explicit, languageInferred: false };
-  const text = lyrics
-    .replace(/\[[^\]]*\]/g, ' ')
-    .normalize('NFKC')
-    .replace(INTERJECTIONS, ' ');
+  if (isInstrumentalTag(tag)) return { language: '待补充', languageInferred: false };
+  const text = lyricText(lyrics);
   const kana = text.match(/[ぁ-ゖァ-ヺ]/g)?.length ?? 0;
   const hangul = text.match(/[가-힣]/g)?.length ?? 0;
   const han = text.match(/\p{Script=Han}/gu)?.length ?? 0;
@@ -61,11 +120,7 @@ export function resolveLanguageSuggestion(
   lyrics: string,
   fileTag: string | undefined,
 ) {
-  if (!suggested) return undefined;
-  const evidence = lyrics
-    .replace(/\[[^\]]*\]/g, ' ')
-    .replace(INTERJECTIONS, ' ')
-    .trim();
-  if (evidence || knownLanguage(fileTag)) return suggested;
+  if (!suggested || isInstrumentalTag(suggested)) return undefined;
+  if (hasLyricText(lyrics) || knownLanguage(fileTag)) return suggested;
   return undefined;
 }

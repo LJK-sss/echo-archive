@@ -114,7 +114,16 @@ export function StatsDashboard() {
           offset={1}
           rows={[...plays].sort((a, b) => b[1] - a[1])}
         />
-        <Ranking title="语种分布" offset={2} rows={count(songs.map((s) => s.language))} />
+        <Ranking
+          title="语种分布"
+          offset={2}
+          rows={count(songs.filter((s) => s.vocal !== '纯音乐').map((s) => s.language))}
+        />
+        <Ranking
+          title="人声分布"
+          offset={1}
+          rows={count(songs.map((s) => s.vocal ?? '未知'))}
+        />
         <Ranking
           title="情绪分布 · 可多选"
           offset={3}

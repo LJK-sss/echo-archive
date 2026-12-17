@@ -77,7 +77,11 @@ export function matchSongsByIntent(songs: Song[], intent: AiParsedIntent): Song[
   const scored = playableSongs
     .map((song) => {
       let score = 0;
-      if (intent.matchedLanguages.includes(song.language)) {
+      if (
+        intent.matchedLanguages.some((lang) =>
+          lang === '纯音乐' ? song.vocal === '纯音乐' : song.language === lang,
+        )
+      ) {
         score += 4;
       }
       for (const mood of intent.matchedMoods) {

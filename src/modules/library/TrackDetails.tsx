@@ -1,14 +1,17 @@
 import { recordFeedback } from '../../services/learning';
 import { genresOf, genreAliases } from './catalog';
-import { languages, moods } from './metadata';
+import { languages, moods, vocals } from './metadata';
 import { useEffect, useRef, useState } from 'react';
-import type { Song } from '../../types/music';
+import type { Song, VocalTag } from '../../types/music';
 import { useMusicStore } from '../../store/useMusicStore';
 
 export function TrackDetails({ song, close }: { song: Song; close: () => void }) {
   const songs = useMusicStore((s) => s.songs);
   const [draft, setDraft] = useState('');
-  const [language, setLanguage] = useState(song.language);
+  const [language, setLanguage] = useState(
+    song.language === '纯音乐' ? '待补充' : song.language,
+  );
+  const [vocal, setVocal] = useState<VocalTag>(song.vocal ?? '未知');
   function addMood() {
     if (draft.trim()) {
       setTags([...new Set([...tags, draft.trim()])]);
@@ -34,14 +37,20 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
           const values = new FormData(event.currentTarget);
           const title = String(values.get('title')).trim();
           if (!title) return;
+          const nextLanguage =
+            vocal === '纯音乐' ? '待补充' : language.trim() || '待补充';
           const changes = {
             title,
             artist: String(values.get('artist')).trim() || '未知歌手',
             album: String(values.get('album')).trim() || '待补充',
             genres: genresOf([String(values.get('genres'))]),
             year: Number(values.get('year')) || 0,
-            languageInferred: language === song.language ? song.languageInferred : false,
-            language: language.trim() || '待补充',
+            vocal,
+            languageInferred:
+              nextLanguage === song.language && vocal === (song.vocal ?? '未知')
+                ? song.languageInferred
+                : false,
+            language: nextLanguage,
             ...(tags !== song.moods || draft.trim()
               ? {
                   moods: [...new Set([...tags, draft.trim()].filter(Boolean))],
@@ -57,6 +66,7 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
                 ...song,
                 genres: changes.genres,
                 language: changes.language,
+                vocal: changes.vocal,
                 artist: changes.artist,
               },
               changes.moods,
@@ -115,6 +125,21 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
             className="mt-1 block w-full rounded-lg border border-slate-400/30 bg-transparent p-2"
           />
         </label>
+        <label className="block text-sm">
+          人声
+          <select
+            aria-label="人声"
+            value={vocal}
+            onChange={(e) => setVocal(e.target.value as VocalTag)}
+            className="mt-1 block w-full rounded-lg border border-slate-400/30 bg-transparent p-2"
+          >
+            {vocals.map((item) => (
+              <option key={item} value={item} className="text-slate-900">
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
         <fieldset>
           <legend className="mb-2 border-l-4 border-[var(--accent)] pl-2 text-sm font-bold">
             语种
@@ -126,18 +151,26 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
             onFocus={(e) => e.target.select()}
             onChange={(e) => setLanguage(e.target.value)}
             maxLength={16}
-            placeholder="选择或填写语种"
-            className="w-full rounded-lg border border-slate-400/30 bg-transparent p-2 text-sm"
+            placeholder={vocal === '纯音乐' ? '纯音乐不填写语种' : '选择或填写语种'}
+            disabled={vocal === '纯音乐'}
+            className="w-full rounded-lg border border-slate-400/30 bg-transparent p-2 text-sm disabled:opacity-40"
           />
           <datalist id="languages">
-            {[...new Set([...languages, ...songs.map((s) => s.language)])].map((lang) => (
+            {[
+              ...new Set([
+                ...languages,
+                ...songs.map((s) => s.language).filter((lang) => lang !== '纯音乐'),
+              ]),
+            ].map((lang) => (
               <option key={lang} value={lang} />
             ))}
           </datalist>
           <p className="mt-1 text-xs opacity-70">
-            {song.languageInferred
-              ? '语种由系统推测，可修改后保存确认'
-              : '可直接输入其他语种'}
+            {vocal === '纯音乐'
+              ? '纯音乐只记录在“人声”一项，语种留空'
+              : song.languageInferred
+                ? '语种由系统推测，可修改后保存确认'
+                : '可直接输入其他语种'}
           </p>
         </fieldset>
         <fieldset className="flex flex-wrap gap-2">

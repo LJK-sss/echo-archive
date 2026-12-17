@@ -1,5 +1,7 @@
 export type LanguageTag = string;
 
+export type VocalTag = '有词' | '纯音乐' | '未知';
+
 export type MoodTag = string;
 
 export type LyricsReviewStatus = 'reviewed' | 'unreviewed';
@@ -41,6 +43,8 @@ export interface Song {
   bpm?: number;
   language: LanguageTag;
   languageInferred?: boolean;
+  /** 有无人声：与语种相互独立，缺歌词时只能是“未知”，不代表纯音乐 */
+  vocal?: VocalTag;
   autoMoods?: boolean;
   moodOrigin?: 'listen' | 'edit' | 'accept' | 'batch';
   moodSuggestion?: import('../utils/mood').MoodResult | null;
@@ -105,6 +109,7 @@ export interface MusicStoreState {
   searchQuery: string;
   searchMode: SearchMode;
   selectedLanguages: LanguageTag[];
+  selectedVocals: VocalTag[];
   selectedMoods: MoodTag[];
   lyricsModalSongId: string | null;
   isNowPlayingOpen: boolean;
@@ -148,6 +153,7 @@ export interface MusicStoreActions {
   setSearchQuery: (query: string) => void;
   setSearchMode: (mode: SearchMode) => void;
   toggleLanguageFilter: (lang: LanguageTag) => void;
+  toggleVocalFilter: (vocal: VocalTag) => void;
   toggleMoodFilter: (mood: MoodTag) => void;
   resetFilters: () => void;
   openLyricsModal: (songId: string) => void;
