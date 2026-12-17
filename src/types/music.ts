@@ -39,7 +39,9 @@ export interface Song {
   album: string;
   year: number;
   genres?: string[];
+  /** 原始曲风写法（文件标签或人工输入），与归一化后的 genres 对应 */
   rawGenres?: string[];
+  genresOrigin?: 'file' | 'model' | 'manual';
   bpm?: number;
   language: LanguageTag;
   languageInferred?: boolean;
@@ -49,6 +51,8 @@ export interface Song {
   moodOrigin?: 'listen' | 'edit' | 'accept' | 'batch';
   moodSuggestion?: import('../utils/mood').MoodResult | null;
   moods: MoodTag[];
+  /** 归一化前的情绪/场景原值（仅记录被同义改写的写法，自填词原样保留在 moods） */
+  rawMoods?: string[];
   durationSec: number;
   coverGradient: string;
   coverUrl?: string;

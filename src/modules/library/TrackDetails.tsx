@@ -1,9 +1,10 @@
 import { recordFeedback } from '../../services/learning';
-import { genresOf, genreAliases } from './catalog';
+import { genreAliases } from './catalog';
 import { languages, moods, vocals } from './metadata';
 import { useEffect, useRef, useState } from 'react';
 import type { Song, VocalTag } from '../../types/music';
 import { useMusicStore } from '../../store/useMusicStore';
+import { normalizeGenres, normalizeMoodTag, normalizeMoods } from '../../utils/tags';
 
 export function TrackDetails({ song, close }: { song: Song; close: () => void }) {
   const songs = useMusicStore((s) => s.songs);
@@ -13,13 +14,16 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
   );
   const [vocal, setVocal] = useState<VocalTag>(song.vocal ?? '未知');
   function addMood() {
-    if (draft.trim()) {
-      setTags([...new Set([...tags, draft.trim()])]);
-      setDraft('');
-    }
+    const value = draft.trim();
+    if (!value) return;
+    const tag = normalizeMoodTag(value);
+    setTags([...new Set([...tags, tag])]);
+    if (tag !== value) setRawMoods([...new Set([...rawMoods, value])]);
+    setDraft('');
   }
   const dialog = useRef<HTMLDialogElement>(null);
   const [tags, setTags] = useState(song.moods);
+  const [rawMoods, setRawMoods] = useState<string[]>(song.rawMoods ?? []);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -39,11 +43,26 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
           if (!title) return;
           const nextLanguage =
             vocal === '纯音乐' ? '待补充' : language.trim() || '待补充';
+          const rawGenresText = String(values.get('genres')).trim();
+          const nextGenres = normalizeGenres([rawGenresText]);
+          const genresChanged =
+            JSON.stringify(nextGenres) !== JSON.stringify(song.genres ?? []);
+          const moodInput = normalizeMoods([...tags, draft]);
+          const nextTags = moodInput.tags;
+          const nextRawMoods = [...new Set([...rawMoods, ...moodInput.raw])].filter(
+            (raw) => nextTags.includes(normalizeMoodTag(raw)),
+          );
           const changes = {
             title,
             artist: String(values.get('artist')).trim() || '未知歌手',
             album: String(values.get('album')).trim() || '待补充',
-            genres: genresOf([String(values.get('genres'))]),
+            genres: nextGenres,
+            ...(genresChanged
+              ? {
+                  rawGenres: rawGenresText ? [rawGenresText] : [],
+                  genresOrigin: 'manual' as const,
+                }
+              : {}),
             year: Number(values.get('year')) || 0,
             vocal,
             languageInferred:
@@ -53,7 +72,8 @@ export function TrackDetails({ song, close }: { song: Song; close: () => void })
             language: nextLanguage,
             ...(tags !== song.moods || draft.trim()
               ? {
-                  moods: [...new Set([...tags, draft.trim()].filter(Boolean))],
+                  moods: nextTags,
+                  ...(nextRawMoods.length ? { rawMoods: nextRawMoods } : {}),
                   autoMoods: false,
                   moodOrigin: 'edit' as const,
                   moodSuggestion: null,

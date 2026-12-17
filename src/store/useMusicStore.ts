@@ -982,6 +982,8 @@ export async function restoreArchivedAudio() {
           coverUrl: tags.cover ? URL.createObjectURL(tags.cover) : undefined,
           rawGenres: tags.rawGenres,
           genres: original.genres ?? genresOf(tags.rawGenres),
+          genresOrigin:
+            original.genresOrigin ?? (tags.rawGenres?.length ? 'file' : undefined),
           bpm: original.bpm || tags.bpm,
           audioUrl: URL.createObjectURL(file),
         };

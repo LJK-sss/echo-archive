@@ -4,6 +4,7 @@ import { useLearning, recordFeedback } from '../../services/learning';
 import { useMusicStore } from '../../store/useMusicStore';
 import { useJob } from '../../services/organize';
 import { moods } from '../library/metadata';
+import { normalizeMoods } from '../../utils/tags';
 import type { Song } from '../../types/music';
 
 function eligible(song: Song, now: number) {
@@ -84,7 +85,8 @@ export function ListeningFeedback({
     return () => clearTimeout(t);
   }, [id]);
   if (!song || reminders === false || !eligible(song, Infinity)) return null;
-  const tags = [...new Set([...chosen, draft.trim()].filter(Boolean))];
+  const normalized = normalizeMoods([...chosen, draft]);
+  const tags = normalized.tags;
   function submit() {
     const state = useMusicStore.getState();
     const latest = state.songs.find((s) => s.id === id);
@@ -95,6 +97,7 @@ export function ListeningFeedback({
         ? {
             ...s,
             moods: tags,
+            ...(normalized.raw.length ? { rawMoods: normalized.raw } : {}),
             autoMoods: false,
             moodOrigin: 'listen' as const,
             moodSuggestion: null,

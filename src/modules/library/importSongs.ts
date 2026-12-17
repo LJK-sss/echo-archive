@@ -100,6 +100,7 @@ export async function importSongs(files: File[], existing: Song[]) {
       },
       rawGenres: tags.rawGenres,
       genres: genresOf(tags.rawGenres),
+      ...(tags.rawGenres?.length ? { genresOrigin: 'file' as const } : {}),
       bpm: tags.bpm,
       audioUrl: URL.createObjectURL(file),
       lrcRaw,

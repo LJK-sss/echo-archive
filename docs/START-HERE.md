@@ -122,3 +122,10 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - `detectVocal` 只认文件 `zxx`/「纯音乐」标签或有效歌词文本，缺 LRC 一律「未知」；字幕/制作名单说明行（如「本字幕由QQ音乐独家AI字幕技术生成」）不算歌词证据。
 - 评估脚本 `npm run eval:language` 增加人声维度输出。200 首素材扫描：200 首均无语种/器乐内嵌标签；36 首清单纯音乐全部「未知」（0 误标纯音乐、0 标有词），164 首非纯音乐全部「有词」；语种误判仍为 0（旧规则 9）。结论：两维拆分只防止纯音乐污染语种，不能提高纯音乐自动识别率。详见 `docs/纯音乐与语种可信度评估.md`。
 - 回归：typecheck、ESLint、58 条 Vitest（language 5 条，含迁移与字幕说明行）、Chrome Playwright 21 条（串行全过；并行跑时 `listening.spec.ts:2` 与 `member-b.spec.ts:3` 各偶发失败过一次，单独重跑及串行全跑均通过）。构建输出 `dist/merged-preview`，`dist/preview.config.ts` 保留。未推送、未部署。
+
+## 2026-12-17 第七轮：NEXT 3.1 第三步——曲风、场景、心情分别归一化并保留原值来源
+
+- 新增 `src/utils/tags.ts`：场景（深夜/专注/雨天）与心情（治愈/轻快/燃系/怀旧/浪漫/伤感/平静/紧张）各一张同义词表；自填词原样保留。`Song` 新增 `rawMoods`（被改写的原写法）、`genresOrigin`（file/model/manual），`rawGenres` 保留原始曲风写法；导入、归档恢复、编辑歌曲信息、听后标注、整理采纳/撤销均接入，撤销会恢复这些字段。
+- 200 首清单没有曲风/心情/场景真值，本轮只加 `src/tests/unit/tags.test.ts` 3 条规则测试，不报告准确率数字。
+- 回归：typecheck、ESLint、61 条 Vitest、Chrome Playwright 21 条（串行）全部通过；构建通过。未推送、未部署。
+- 3.1 剩余：翻唱/现场/伴奏/翻译 LRC 核验；之后按 NEXT 进入 3.2 反馈成本可控。

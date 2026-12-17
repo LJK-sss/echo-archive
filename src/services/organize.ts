@@ -22,7 +22,17 @@ export const labels = {
 export type Key = keyof typeof labels;
 export const keys = Object.keys(labels) as Key[];
 type Patch = Partial<
-  Pick<Song, Key | 'moodOrigin' | 'autoMoods' | 'languageInferred' | 'moodSuggestion'>
+  Pick<
+    Song,
+    | Key
+    | 'moodOrigin'
+    | 'autoMoods'
+    | 'languageInferred'
+    | 'moodSuggestion'
+    | 'rawGenres'
+    | 'genresOrigin'
+    | 'rawMoods'
+  >
 >;
 export type Row = {
   reference?: import('../utils/recording').Reference;
@@ -90,6 +100,9 @@ export function split(songs: Song[]): Row[] {
       original: {
         ...Object.fromEntries(keys.map((k) => [k, s[k]])),
         moodOrigin: s.moodOrigin,
+        rawGenres: s.rawGenres,
+        genresOrigin: s.genresOrigin,
+        rawMoods: s.rawMoods,
       },
       group: i < n ? 2 : i < 2 * n ? 1 : 0,
     };
@@ -336,6 +349,10 @@ export function apply(id?: string, choice?: Patch, undo = false, trainBatch = fa
           Object.fromEntries(
             keys.filter((k) => trusted(r, k)).map((k) => [k, r.result?.[k]]),
           ));
+    if (!undo && !trainBatch && patch.genres) {
+      patch.rawGenres = patch.genres;
+      patch.genresOrigin = 'model';
+    }
     const names = Object.keys(undo ? r.applied! : patch) as (keyof Patch)[];
     if (
       !names.length ||
