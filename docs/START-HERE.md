@@ -101,3 +101,10 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - 与旧分支树差异仅 `align-backend/colab_launch.py`（+8 行），即 38aa340 带来的改动，属预期；B 与文档内容一致。
 - 在新分支重新回归：ESLint、typecheck、44 条 Vitest、构建（dist/merged-preview）、Chrome Playwright 21 条全部通过。
 - 2.3 仍受阻：`https://echo-archive-eight.vercel.app` 经当前代理返回 000/502，改用本机 VPN 后再补测。
+
+## 2026-12-17 第四轮：2.5 最小安全与运维检查 + B 接口限流
+
+- 用户明确：线上暂不检查（B 的部分未同步到线上），后续只在本地推进；遇到方案取舍先问用户。
+- 把 `vite.config.ts` 里的 `/api/mood`、`/api/organize`、`/api/dj` 中间件抽到 `src/server/moodApi.ts`（`createMoodHandler`），行为保持不变，新增每客户端 40 次/分钟、全局 100 次/分钟、滚动 24 小时 300 次的付费调用上限（`MOOD_RATE_LIMIT`、`MOOD_GLOBAL_RATE_LIMIT`、`MOOD_DAILY_LIMIT` 可调），超限返回 429 + `Retry-After`；只统计真正发往上游的请求。新增 `src/tests/unit/moodApi.test.ts` 10 条。
+- 检查结论写入 `docs/安全与运维检查.md`：前端与构建产物无密钥；A 的对轴后端存在上传无大小上限、歌词无长度上限、任务/文件无清理周期、无鉴权、CORS 通配等缺口，属 A 的范围且本机无法运行验证，**仅记录未修改，等用户决定**。
+- 实测：typecheck、ESLint、moodApi 单测 10 条通过；5180 dev 上 GET /api/mood 返回 `{"model":"qwen-flash","host":"dashscope.aliyuncs.com"}`，无同源头的 POST 返回 403。
