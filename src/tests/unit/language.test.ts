@@ -1,11 +1,14 @@
 import { it, expect } from 'vitest';
 import {
+  countTranslationLines,
   detectLanguage,
   detectVocal,
   displayLanguage,
+  isTranslationLrcName,
   knownLanguage,
   normalizeSongVocal,
   resolveLanguageSuggestion,
+  stripTranslationLines,
 } from '../../utils/language';
 
 it('优先使用明确语种，区分双语歌词并保留不确定项', () => {
@@ -94,4 +97,35 @@ it('migrates old data: pure music tag moves to vocal, title-guessed language res
     vocal: '有词',
     languageInferred: true,
   });
+});
+
+it('recognises translation LRC filenames and strips bilingual translation lines', () => {
+  expect(isTranslationLrcName('Aimer - 悲しみ.t.lrc')).toBe(true);
+  expect(isTranslationLrcName('Aimer - 悲しみ.LRC')).toBe(false);
+  const english = [
+    '[00:01.00]I love you and I need you tonight',
+    '[00:01.00]我深深地爱着你直到永远永远永远不会改变这份心意',
+    '[00:05.00]You are the only one I want',
+    '[00:05.00]你是我唯一想要的人直到世界尽头也不放手',
+  ].join('\n');
+  expect(countTranslationLines(english)).toBe(2);
+  expect(detectLanguage('', english)).toEqual({
+    language: '英语',
+    languageInferred: true,
+  });
+  expect(stripTranslationLines(english)).not.toContain('深深');
+
+  const japanese = [
+    '[00:01.00]君のことを忘れない',
+    '[00:01.00]我永远不会忘记关于你的每一件事情',
+  ].join('\n');
+  expect(countTranslationLines(japanese)).toBe(1);
+  expect(detectLanguage('', japanese).language).toBe('日语');
+
+  const sameTimestampChinese = [
+    '[00:01.00]当整个世界因为太疲倦而睡去',
+    '[00:01.00]我仿佛听到有人为爱欢呼为爱哭泣',
+  ].join('\n');
+  expect(countTranslationLines(sameTimestampChinese)).toBe(0);
+  expect(detectLanguage('', sameTimestampChinese).language).toBe('国语');
 });

@@ -5,6 +5,7 @@ import { useMusicStore } from '../store/useMusicStore';
 import { moods } from '../modules/library/metadata';
 import { genresOf } from '../modules/library/catalog';
 import { detectVocal, knownLanguage, resolveLanguageSuggestion } from '../utils/language';
+import { detectEditions } from '../utils/edition';
 import type { Song } from '../types/music';
 import { inspectSong } from './mood';
 import { rankMoods, topTags } from '../utils/mood';
@@ -147,6 +148,7 @@ export function sanitize(data: Record<string, unknown>, fields: Key[]) {
 async function analyze(song: Song, fields: Key[]) {
   const start = performance.now();
   const { text, audio, clean, embedded: e } = await inspectSong(song);
+  const editions = detectEditions(song.title, song.album);
   const a = rankMoods(text, audio);
   const response = await fetch('/api/organize', {
     method: 'POST',
@@ -177,22 +179,27 @@ async function analyze(song: Song, fields: Key[]) {
   const result = sanitize(data, fields);
   if (Object.keys(data).length && !Object.keys(result).length) throw Error();
   if (result.language === '纯音乐' && fields.includes('vocal')) {
-    if (detectVocal(e.language, clean) === '纯音乐') result.vocal = '纯音乐';
+    if (detectVocal(e.language, clean, editions) === '纯音乐') result.vocal = '纯音乐';
   }
   if (result.language) {
-    const language = resolveLanguageSuggestion(result.language, clean, e.language);
+    const language = resolveLanguageSuggestion(
+      result.language,
+      clean,
+      e.language,
+      editions,
+    );
     if (language) result.language = language;
     else delete result.language;
   }
-  if (result.vocal && result.vocal !== detectVocal(e.language, clean))
+  if (result.vocal && result.vocal !== detectVocal(e.language, clean, editions))
     delete result.vocal;
   const file: Patch = {
     artist: e.artist,
     album: e.album,
     year: e.year,
     genres: genresOf(e.rawGenres),
-    language: knownLanguage(e.language),
-    vocal: detectVocal(e.language, clean),
+    ...(editions.includes('instrumental') ? {} : { language: knownLanguage(e.language) }),
+    vocal: detectVocal(e.language, clean, editions),
   };
   return {
     result,
@@ -203,7 +210,9 @@ async function analyze(song: Song, fields: Key[]) {
         ? '目录暂不可用'
         : raw.reference
           ? '目录匹配'
-          : '未找到唯一版本'
+          : editions.length
+            ? '未找到同版本目录'
+            : '未找到唯一版本'
       : undefined,
     file,
     inputs: features({ ...song, bpm: song.bpm || audio?.bpm }, a.tags),

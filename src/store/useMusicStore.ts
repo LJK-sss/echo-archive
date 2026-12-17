@@ -13,6 +13,7 @@ function persistTrack(song: Song) {
 }
 import { genresOf } from '../modules/library/catalog';
 import { detectLanguage, detectVocal, normalizeSongVocal } from '../utils/language';
+import { detectEditions } from '../utils/edition';
 import { readAudioTags } from '../utils/audioTags';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -568,21 +569,21 @@ export const useMusicStore = create<MusicStore>()(
 
       updateSongLyrics: (songId, newLrcRaw) => {
         set((state) => {
-          const nextSongs = state.songs.map((song) =>
-            song.id === songId
-              ? {
-                  ...song,
-                  ...(song.language === '待补充' || song.languageInferred
-                    ? detectLanguage('', newLrcRaw)
-                    : {}),
-                  ...(!song.vocal || song.vocal === '未知'
-                    ? { vocal: detectVocal('', newLrcRaw) }
-                    : {}),
-                  lrcRaw: newLrcRaw,
-                  lyricsStatus: 'reviewed' as const,
-                }
-              : song,
-          );
+          const nextSongs = state.songs.map((song) => {
+            if (song.id !== songId) return song;
+            const editions = detectEditions(song.title, song.album);
+            return {
+              ...song,
+              ...(song.language === '待补充' || song.languageInferred
+                ? detectLanguage('', newLrcRaw, editions)
+                : {}),
+              ...(!song.vocal || song.vocal === '未知'
+                ? { vocal: detectVocal('', newLrcRaw, editions) }
+                : {}),
+              lrcRaw: newLrcRaw,
+              lyricsStatus: 'reviewed' as const,
+            };
+          });
           return {
             songs: nextSongs,
             currentSong: resolveCurrentSong(nextSongs, state.currentSongId),
@@ -963,13 +964,14 @@ export async function restoreArchivedAudio() {
           }),
         };
         const lyricsText = original.lrcRaw || tags.lyrics;
+        const editions = detectEditions(original.title, original.album);
         return {
           ...original,
           ...(original.language === '待补充'
-            ? detectLanguage(tags.language, lyricsText)
+            ? detectLanguage(tags.language, lyricsText, editions)
             : {}),
           ...(!original.vocal || original.vocal === '未知'
-            ? { vocal: detectVocal(tags.language, lyricsText) }
+            ? { vocal: detectVocal(tags.language, lyricsText, editions) }
             : {}),
           artist:
             original.artist === '未知歌手' && tags.artist ? tags.artist : original.artist,

@@ -129,3 +129,12 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - 200 首清单没有曲风/心情/场景真值，本轮只加 `src/tests/unit/tags.test.ts` 3 条规则测试，不报告准确率数字。
 - 回归：typecheck、ESLint、61 条 Vitest、Chrome Playwright 21 条（串行）全部通过；构建通过。未推送、未部署。
 - 3.1 剩余：翻唱/现场/伴奏/翻译 LRC 核验；之后按 NEXT 进入 3.2 反馈成本可控。
+
+## 2026-12-17 第八轮：NEXT 3.1 第四步——核验翻唱、现场、伴奏与翻译 LRC
+
+- 新增 `src/utils/edition.ts`：识别现场版/翻唱/伴奏/改编混音四类版本标记（歌名、专辑、文件名），`editionCompatible` 要求目录条目与歌曲版本完全一致。
+- `src/utils/recording.ts`：MusicBrainz 与 Apple 匹配都加版本核验，不把原版资料套到现场/翻唱/伴奏版本；匹配依据显示「版本」。`src/services/organize.ts`：联网核对无同版本结果时显示「未找到同版本目录」；伴奏版本在导入/补词/恢复/整理中记 `vocal: 纯音乐`、语种留空；提示词补充版本不得套用原版。
+- 翻译 LRC（`src/utils/language.ts`）：新增 `isTranslationLrcName`、`stripTranslationLines`、`countTranslationLines`；`.t.lrc` 不当作原词导入，只有翻译文件时给出提示；原词内嵌双语翻译行时语言判定只用原词行，显示导出保留双语行；日/韩判定增加相对拉丁字母占优条件，避免去翻译行后英日混合歌误判日语。
+- 评估（`npm run eval:language`，200 首）：43 首有 `.t.lrc`；41 首原词 LRC 内嵌翻译行，排除 1509 行；5 首带版本标记（2 现场、3 改编/混音）；语种作答 162、一致 162、误判 0、弃答 38，与第三步一致。详见 `docs/纯音乐与语种可信度评估.md` 第四步。
+- 回归：typecheck、ESLint、66 条 Vitest（新增 edition 3 条、language +1、preferences +1）、Chrome Playwright 21 条（串行）、构建（dist/merged-preview，preview.config.ts 保留）全部通过。未推送、未部署。
+- 3.1 剩余：目录不足或同名多版本强配的专项评估；无词人声样例。之后进入 NEXT 3.2 反馈成本可控。

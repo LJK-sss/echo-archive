@@ -1,5 +1,6 @@
 import { genresOf } from './catalog';
-import { detectLanguage, detectVocal } from '../../utils/language';
+import { detectLanguage, detectVocal, isTranslationLrcName } from '../../utils/language';
+import { detectEditions } from '../../utils/edition';
 import { readAudioTags, resolveTrackInfo } from '../../utils/audioTags';
 import type { Song } from '../../types/music';
 import { accessArchivedAudio } from '../../utils/archivedAudio';
@@ -26,8 +27,13 @@ async function readDuration(file: File): Promise<number> {
 export async function importSongs(files: File[], existing: Song[]) {
   const lyricsFiles = new Map(
     files
-      .filter((file) => /\.lrc$/i.test(file.name))
+      .filter((file) => /\.lrc$/i.test(file.name) && !isTranslationLrcName(file.name))
       .map((file) => [stem(file).toLocaleLowerCase(), file]),
+  );
+  const translationFiles = new Set(
+    files
+      .filter((file) => isTranslationLrcName(file.name))
+      .map((file) => file.name.replace(/\.t\.lrc$/i, '').toLocaleLowerCase()),
   );
   const audioFiles = files.filter(
     (file) =>
@@ -63,7 +69,9 @@ export async function importSongs(files: File[], existing: Song[]) {
     }
     if (!lrcRaw)
       warnings.push(
-        `《${title}》已按无歌词导入。建议同时选择同名 LRC，也可稍后在歌词工作台补充。`,
+        translationFiles.has(stem(file).toLocaleLowerCase())
+          ? `《${title}》只有翻译歌词（.t.lrc），未当作原词导入。请选择原词 LRC，或在歌词工作台补充。`
+          : `《${title}》已按无歌词导入。建议同时选择同名 LRC，也可稍后在歌词工作台补充。`,
       );
 
     const id = crypto.randomUUID();
@@ -80,14 +88,15 @@ export async function importSongs(files: File[], existing: Song[]) {
     const coverUrl = tags.cover ? URL.createObjectURL(tags.cover) : undefined;
     const durationSec = tags.duration || (await readDuration(file));
     const lyricsText = lrcRaw || tags.lyrics;
+    const editions = detectEditions(title, album, file.name);
     songs.push({
       id,
       title,
       artist,
       album,
       year,
-      ...detectLanguage(tags.language, lyricsText),
-      vocal: detectVocal(tags.language, lyricsText),
+      ...detectLanguage(tags.language, lyricsText, editions),
+      vocal: detectVocal(tags.language, lyricsText, editions),
       moods: [],
       durationSec,
       coverGradient: 'from-indigo-500 to-slate-800',

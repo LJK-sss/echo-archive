@@ -6,7 +6,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseFile } from 'music-metadata';
-import { detectLanguage, detectVocal, isInstrumentalTag } from '../src/utils/language';
+import {
+  countTranslationLines,
+  detectLanguage,
+  detectVocal,
+  isInstrumentalTag,
+} from '../src/utils/language';
+import { detectEditions, editionLabel, type Edition } from '../src/utils/edition';
 import type { VocalTag } from '../src/types/music';
 
 declare const process: { argv: string[]; cwd: () => string };
@@ -127,6 +133,9 @@ type Sample = {
   legacy: string;
   next: string;
   vocal: VocalTag;
+  editions: Edition[];
+  translationLines: number;
+  hasTranslationFile: boolean;
 };
 
 async function main() {
@@ -140,8 +149,10 @@ async function main() {
     if (!cells.length || !cells[index('歌曲名')]) continue;
     const title = cells[index('歌曲名')];
     const artist = cells[index('歌手名')];
+    const album = cells[index('专辑名')];
+    const filename = cells[index('压缩后音频文件名')];
     const truth = TRUTH[cells[index('语种')]] ?? '待补充';
-    const stem = cells[index('压缩后音频文件名')].replace(/\.[^.]+$/, '');
+    const stem = filename.replace(/\.[^.]+$/, '');
     const lrcPath = join(dir, '导入曲库', stem + '.lrc');
     const mp3Path = join(dir, '导入曲库', stem + '.mp3');
     const lrc = existsSync(lrcPath) ? readFileSync(lrcPath, 'utf8') : '';
@@ -157,6 +168,7 @@ async function main() {
       }
     }
     const lyrics = lrc || embeddedLyrics;
+    const editions = detectEditions(title, album, filename);
     samples.push({
       title,
       artist,
@@ -164,8 +176,11 @@ async function main() {
       hasLrc: !!lrc,
       tag,
       legacy: legacyDetect(tag, lyrics, title),
-      next: detectLanguage(tag, lyrics).language,
-      vocal: detectVocal(tag, lyrics),
+      next: detectLanguage(tag, lyrics, editions).language,
+      vocal: detectVocal(tag, lyrics, editions),
+      editions,
+      translationLines: countTranslationLines(lrc),
+      hasTranslationFile: existsSync(join(dir, '翻译歌词', stem + '.t.lrc')),
     });
   }
 
@@ -245,6 +260,20 @@ async function main() {
   console.log(
     `非纯音乐 ${others.length} 首: 误标纯音乐 ${vocalCount(others, '纯音乐')} · 有词 ${vocalCount(others, '有词')} · 未知 ${vocalCount(others, '未知')}`,
   );
+
+  const bilingual = samples.filter((s) => s.translationLines > 0);
+  const translationFiles = samples.filter((s) => s.hasTranslationFile);
+  const marked = samples.filter((s) => s.editions.length > 0);
+  console.log('\n[版本与翻译 LRC 核验]');
+  console.log(
+    `带单独翻译歌词(.t.lrc)的歌曲: ${translationFiles.length} 首（导入时不再当作原词）`,
+  );
+  console.log(
+    `原词 LRC 内嵌翻译行的歌曲: ${bilingual.length} 首，共排除 ${samples.reduce((sum, s) => sum + s.translationLines, 0)} 行翻译`,
+  );
+  console.log(`带翻唱/现场/伴奏/改编标记的歌曲: ${marked.length} 首`);
+  for (const s of marked)
+    console.log(`  ${s.title} · ${s.artist} → ${editionLabel(s.editions)}`);
 }
 
 main().catch((e) => {

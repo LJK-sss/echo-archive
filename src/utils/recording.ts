@@ -1,3 +1,4 @@
+import { detectEditions, editionCompatible } from './edition';
 export type Reference = {
   apple?: boolean;
   id: string;
@@ -28,6 +29,7 @@ export function matchRecording(
   duration: number,
 ) {
   const hits: Reference[] = [];
+  const editions = detectEditions(title, album);
   for (const r of rows) {
     if (
       !/^[a-f0-9-]{36}$/i.test(r.id) ||
@@ -38,6 +40,12 @@ export function matchRecording(
     const release = r.releases?.find(
       (x) => album && album !== '待补充' && norm(x.title) === norm(album),
     );
+    const candidateEditions = detectEditions(
+      r.title,
+      release?.title,
+      ...(r.tags?.map((t) => t.name) ?? []),
+    );
+    if (!editionCompatible(editions, candidateEditions)) continue;
     const timed = !!r.length && duration > 0;
     if (timed && Math.abs(r.length! / 1000 - duration) > 4) continue;
     if (!release && !timed) continue;
@@ -46,7 +54,13 @@ export function matchRecording(
       album: release?.title,
       year: Number(release?.date?.slice(0, 4)) || undefined,
       tags: (r.tags ?? []).slice(0, 6).map((t) => t.name.slice(0, 35)),
-      basis: ['歌名', '歌手', release ? '专辑' : '', timed ? '时长' : '']
+      basis: [
+        '歌名',
+        '歌手',
+        release ? '专辑' : '',
+        timed ? '时长' : '',
+        editions.length ? '版本' : '',
+      ]
         .filter(Boolean)
         .join('、'),
     });
@@ -126,12 +140,17 @@ async function apple(
   );
   if (!response.ok) throw Error();
   const tracks: AppleTrack[] = (await response.json()).results;
+  const editions = detectEditions(title, album);
   const hits = tracks.filter(
     (t) =>
       Number.isInteger(t.trackId) &&
       norm(t.trackName) === norm(title) &&
       norm(t.artistName) === norm(artist) &&
-      (!duration || Math.abs(duration - t.trackTimeMillis / 1000) <= 4),
+      (!duration || Math.abs(duration - t.trackTimeMillis / 1000) <= 4) &&
+      editionCompatible(
+        editions,
+        detectEditions(t.trackName, t.collectionName, t.primaryGenreName),
+      ),
   );
   const exact = hits.filter((t) => album && norm(t.collectionName) === norm(album));
   const choices = exact.length ? exact : hits;
@@ -140,7 +159,13 @@ async function apple(
   return {
     apple: true,
     id: String(t.trackId),
-    basis: ['歌名', '歌手', exact.length ? '专辑' : '', duration ? '时长' : '']
+    basis: [
+      '歌名',
+      '歌手',
+      exact.length ? '专辑' : '',
+      duration ? '时长' : '',
+      editions.length ? '版本' : '',
+    ]
       .filter(Boolean)
       .join('、'),
     album: t.collectionName,

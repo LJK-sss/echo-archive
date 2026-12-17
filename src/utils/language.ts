@@ -1,4 +1,5 @@
 import type { VocalTag } from '../types/music';
+import type { Edition } from './edition';
 
 const languages = new Map<string, string>();
 for (const [name, codes] of Object.entries({
@@ -25,8 +26,90 @@ export function knownLanguage(tag = '') {
 const CREDIT_LINE =
   /字幕|作词|作曲|编曲|制作人|混音|母带|原唱|翻唱|翻自|未经许可|请欣赏|纯音乐|♪/;
 
+const LRC_LINE = /^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]\s*(.*)$/;
+const HAS_KANA = /[\u3040-\u30ff]/;
+const HAS_HANGUL = /[\uac00-\ud7af]/;
+const HAS_LATIN = /[A-Za-z]/;
+const HAS_HAN = /[\u3400-\u9fff]/;
+const ENGLISH_WORD =
+  /\b(i|you|we|they|it|my|the|is|this|and|to|in|me|of|your|are|be|that|on|with|do|for|can|have|was|a)\b/gi;
+
+/** 翻译歌词文件（QQ 音乐等导出的 .t.lrc）不能当作原词 */
+export function isTranslationLrcName(name: string) {
+  return /\.t\.lrc$/i.test(name.trim());
+}
+
+type LrcEntry = { key: string | null; text: string; raw: string };
+
+function lrcEntries(lyrics: string): LrcEntry[] {
+  return lyrics.split(/\r?\n/).map((raw) => {
+    const match = LRC_LINE.exec(raw.trim());
+    if (!match) return { key: null, text: raw.trim(), raw };
+    const frac = (match[3] ?? '0').padEnd(3, '0').slice(0, 3);
+    const ms = Number(match[1]) * 60000 + Number(match[2]) * 1000 + Number(frac);
+    return { key: String(ms), text: match[4].trim(), raw };
+  });
+}
+
+/** 同一时间戳出现双语行时，中文纯汉字行通常是翻译行 */
+function isHanOnly(text: string) {
+  return (
+    HAS_HAN.test(text) &&
+    !HAS_KANA.test(text) &&
+    !HAS_HANGUL.test(text) &&
+    !HAS_LATIN.test(text)
+  );
+}
+
+function translationIndexes(entries: LrcEntry[]) {
+  const groups = new Map<string, number[]>();
+  entries.forEach((entry, index) => {
+    if (entry.key === null || !entry.text) return;
+    const list = groups.get(entry.key) ?? [];
+    list.push(index);
+    groups.set(entry.key, list);
+  });
+  const indexes = new Set<number>();
+  for (const list of groups.values()) {
+    const texts = list.map((index) => entries[index].text);
+    if (new Set(texts).size < 2) continue;
+    const hasKana = texts.some((text) => HAS_KANA.test(text));
+    const hasHangul = texts.some((text) => HAS_HANGUL.test(text));
+    const latinLines = texts.filter((text) => HAS_LATIN.test(text));
+    const englishWords = new Set(
+      latinLines
+        .join(' ')
+        .toLowerCase()
+        .match(ENGLISH_WORD)
+        ?.map((word) => word.toLowerCase()) ?? [],
+    );
+    const bilingual =
+      hasKana || hasHangul || (latinLines.length > 0 && englishWords.size >= 2);
+    if (!bilingual) continue;
+    for (const index of list) {
+      if (isHanOnly(entries[index].text)) indexes.add(index);
+    }
+  }
+  return indexes;
+}
+
+/** 去掉同一时间戳的双语翻译行，只保留原词行 */
+export function stripTranslationLines(lyrics = '') {
+  const entries = lrcEntries(lyrics);
+  const indexes = translationIndexes(entries);
+  return entries
+    .filter((_, index) => !indexes.has(index))
+    .map((entry) => entry.raw)
+    .join('\n');
+}
+
+/** 统计被识别为翻译歌词的行数（用于评估与提示） */
+export function countTranslationLines(lyrics = '') {
+  return translationIndexes(lrcEntries(lyrics)).size;
+}
+
 function lyricText(lyrics = '') {
-  return lyrics
+  return stripTranslationLines(lyrics)
     .normalize('NFKC')
     .split(/\r?\n/)
     .map((line) => line.replace(/\[[^\]]*\]/g, ' '))
@@ -47,9 +130,9 @@ export function isInstrumentalTag(tag = '') {
   return raw === '纯音乐' || raw.split(/[-_]/)[0] === 'zxx';
 }
 
-/** 有无人声维度：只认文件明确标签或有效歌词文本，其余一律“未知” */
-export function detectVocal(tag = '', lyrics = ''): VocalTag {
-  if (isInstrumentalTag(tag)) return '纯音乐';
+/** 有无人声维度：只认文件明确标签、伴奏版本标记或有效歌词文本，其余一律“未知” */
+export function detectVocal(tag = '', lyrics = '', editions: Edition[] = []): VocalTag {
+  if (editions.includes('instrumental') || isInstrumentalTag(tag)) return '纯音乐';
   return hasLyricText(lyrics) ? '有词' : '未知';
 }
 
@@ -81,10 +164,11 @@ export function normalizeSongVocal<
   return { ...song, vocal };
 }
 
-export function detectLanguage(tag = '', lyrics = '') {
+export function detectLanguage(tag = '', lyrics = '', editions: Edition[] = []) {
   const explicit = knownLanguage(tag);
   if (explicit) return { language: explicit, languageInferred: false };
-  if (isInstrumentalTag(tag)) return { language: '待补充', languageInferred: false };
+  if (editions.includes('instrumental') || isInstrumentalTag(tag))
+    return { language: '待补充', languageInferred: false };
   const text = lyricText(lyrics);
   const kana = text.match(/[ぁ-ゖァ-ヺ]/g)?.length ?? 0;
   const hangul = text.match(/[가-힣]/g)?.length ?? 0;
@@ -98,8 +182,9 @@ export function detectLanguage(tag = '', lyrics = '') {
       ),
   );
   let language = '待补充';
-  if (kana >= 6 && kana >= hangul && kana * 5 >= han) language = '日语';
-  else if (hangul >= 6 && hangul * 5 >= han) language = '韩语';
+  if (kana >= 6 && kana >= hangul && kana * 5 >= han && kana * 5 >= latin)
+    language = '日语';
+  else if (hangul >= 6 && hangul * 5 >= han && hangul * 5 >= latin) language = '韩语';
   else if (latin > han && english.size >= 3) language = '英语';
   else if ((text.match(/[嘅咗喺唔嚟冇佢哋啲嗰畀睇俾乜嘢]/g)?.length ?? 0) >= 2)
     language = '粤语';
@@ -119,8 +204,10 @@ export function resolveLanguageSuggestion(
   suggested: string | undefined,
   lyrics: string,
   fileTag: string | undefined,
+  editions: Edition[] = [],
 ) {
-  if (!suggested || isInstrumentalTag(suggested)) return undefined;
+  if (!suggested || editions.includes('instrumental') || isInstrumentalTag(suggested))
+    return undefined;
   if (hasLyricText(lyrics) || knownLanguage(fileTag)) return suggested;
   return undefined;
 }

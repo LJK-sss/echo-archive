@@ -36,3 +36,40 @@ it('听后反馈按训练前结果计分，单曲重复信号不叠加', () => {
     train([e]),
   );
 });
+
+it('目录匹配核验翻唱、现场、伴奏版本，不把原版资料套到其他版本', () => {
+  const base = {
+    id: '12345678-1234-1234-1234-123456789abc',
+    title: 'Song',
+    length: 123000,
+    'artist-credit': [{ name: 'A' }],
+    releases: [{ title: 'B', date: '2020-01-01' }],
+  };
+  const live = {
+    ...base,
+    title: 'Song (Live)',
+    releases: [{ title: 'Live at B', date: '2021-05-01' }],
+    tags: [{ name: 'live' }],
+  };
+  expect(matchRecording([live], 'Song (Live)', 'A', 'Live at B', 123)?.year).toBe(2021);
+  expect(matchRecording([live], 'Song (Live)', 'A', 'Live at B', 123)?.basis).toContain(
+    '版本',
+  );
+  // 现场版不能匹配到原版目录，原版也不能匹配到现场版目录
+  expect(matchRecording([base], 'Song (Live)', 'A', 'B', 123)).toBeUndefined();
+  expect(matchRecording([live], 'Song', 'A', 'Live at B', 123)).toBeUndefined();
+  const cover = {
+    ...base,
+    title: 'Song (翻唱)',
+    tags: [{ name: 'cover' }],
+  };
+  expect(matchRecording([base], 'Song (翻唱)', 'A', 'B', 123)).toBeUndefined();
+  expect(matchRecording([cover], 'Song (翻唱)', 'A', 'B', 123)?.year).toBe(2020);
+  const instrumental = {
+    ...base,
+    title: 'Song (伴奏)',
+    tags: [{ name: 'instrumental' }],
+  };
+  expect(matchRecording([base], 'Song (伴奏)', 'A', 'B', 123)).toBeUndefined();
+  expect(matchRecording([instrumental], 'Song (伴奏)', 'A', 'B', 123)?.year).toBe(2020);
+});
