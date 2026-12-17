@@ -1,53 +1,93 @@
-import { test, expect } from '@playwright/test';
-test('听满八成后自主标注，跳进度不触发，保存并刷新', async ({ page }) => {
+import { test, expect, type Page } from '@playwright/test';
+async function arm(page: Page, n: number) {
+  await page.evaluate(async (n) => {
+    const path = performance
+      .getEntriesByType('resource')
+      .find((x) => x.name.includes('/src/store/useMusicStore.ts'))!.name;
+    const store = (await import(path)).useMusicStore;
+    const s = store.getState();
+    const target = s.currentSong;
+    const track = {
+      ...target,
+      moods: ['轻快'],
+      autoMoods: true,
+      moodOrigin: undefined,
+      moodSuggestion: {
+        tags: ['轻快'],
+        baseline: ['伤感'],
+        source: 'local',
+        baseScores: { 轻快: 2 },
+        evidence: [],
+      },
+    };
+    store.setState({
+      currentSong: track,
+      songs: s.songs.map((x: { id: string }) => (x.id === target.id ? track : x)),
+    });
+    const el = document.querySelector('audio')!;
+    Object.defineProperties(el, {
+      duration: { value: 100, configurable: true },
+      played: {
+        value: { length: 1, start: () => 0, end: () => n },
+        configurable: true,
+      },
+    });
+    el.dispatchEvent(new Event('loadstart'));
+    el.dispatchEvent(new Event('timeupdate'));
+  }, n);
+}
+async function learning(page: Page) {
+  return page.evaluate(async () => {
+    const path = performance
+      .getEntriesByType('resource')
+      .find((x) => x.name.includes('/src/services/learning.ts'))!.name;
+    const state = (await import(path)).useLearning.getState();
+    return {
+      examples: state.examples.length,
+      reminders: state.reminders,
+      askStats: state.askStats,
+    };
+  });
+}
+// 清掉本轮会话节流与最近询问记录，模拟下一段独立听歌，只保留计数。
+async function rearm(page: Page) {
+  await page.evaluate(async () => {
+    sessionStorage.removeItem('echo-asks');
+    sessionStorage.removeItem('echo-asked-at');
+    const path = performance
+      .getEntriesByType('resource')
+      .find((x) => x.name.includes('/src/services/learning.ts'))!.name;
+    const learning = (await import(path)).useLearning;
+    const state = learning.getState();
+    const stats = state.askStats;
+    learning.setState({
+      snoozed: {},
+      askStats: stats ? { ...stats, recent: [] } : stats,
+    });
+  });
+}
+test('听满八成后自主标注，跳进度不触发，保存并刷新保留', async ({ page }) => {
   await page.goto('/');
   await page.waitForSelector('main li');
-  const tick = async (n: number) =>
-    page.evaluate(async (n) => {
-      const path = performance
-        .getEntriesByType('resource')
-        .find((x) => x.name.includes('/src/store/useMusicStore.ts'))!.name;
-      const store = (await import(path)).useMusicStore;
-      const s = store.getState();
-      const target = s.currentSong;
-      const track = {
-        ...target,
-        moods: ['轻快'],
-        autoMoods: true,
-        moodSuggestion: {
-          tags: ['轻快'],
-          baseline: ['轻快'],
-          source: 'local',
-          baseScores: { 轻快: 2 },
-          evidence: [],
-        },
-      };
-      store.setState({
-        currentSong: track,
-        songs: s.songs.map((x: { id: string }) => (x.id === target.id ? track : x)),
-      });
-      const el = document.querySelector('audio')!;
-      Object.defineProperties(el, {
-        duration: { value: 100, configurable: true },
-        played: {
-          value: { length: 1, start: () => 0, end: () => n },
-          configurable: true,
-        },
-      });
-      el.dispatchEvent(new Event('timeupdate'));
-    }, n);
-  await tick(20);
+  await arm(page, 20);
   const card = page.getByLabel('听后标注');
   await expect(card).toHaveCount(0);
-  await tick(81);
+  await arm(page, 81);
   await expect(card).toBeVisible();
+  await expect(card.getByText('基础建议与个性化建议不一致')).toBeVisible();
   await expect(card.locator('[aria-pressed=true]')).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await card.getByText('伤感').click();
   await card.getByText('保存标签').click();
-  await expect(card).toHaveCount(0);
+  await expect(card.getByText('已保存听后标注')).toBeVisible();
+  await expect
+    .poll(async () => (await learning(page)).askStats)
+    .toMatchObject({ shown: 1, modified: 1, confirmed: 0, skipped: 0 });
   await page.reload();
   await page.waitForSelector('main li');
+  const after = await learning(page);
+  expect(after.examples).toBe(1);
+  expect(after.askStats).toMatchObject({ shown: 1, modified: 1 });
   expect(
     await page.evaluate(async () => {
       const path = performance
@@ -56,6 +96,61 @@ test('听满八成后自主标注，跳进度不触发，保存并刷新', async
       return (await import(path)).useLearning.getState().examples.at(-1)?.source;
     }),
   ).toBe('listen');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('button', { name: /数据统计/ }).click();
+  await expect(page.getByText('听后提问 · 共显示 1 次')).toBeVisible();
+  await expect(page.getByText('跳过 0 次 · 确认 0 次 · 修改 1 次')).toBeVisible();
+  await expect(page.getByText('样本还少（只有 1 次）')).toBeVisible();
+  await expect(page.getByText('最近变化 · 最近 1 条 / 共 1 条反馈')).toBeVisible();
+  await expect(page.getByText(/预测 轻快 → 你的选择 伤感/)).toBeVisible();
+});
+test('跳过、关闭提醒只记次数，保存后可撤销恢复', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('main li');
+  const card = page.getByLabel('听后标注');
+  await arm(page, 81);
+  await expect(card).toBeVisible();
+  await card.getByLabel('跳过').click();
+  await expect(card).toHaveCount(0);
+  expect(await learning(page)).toMatchObject({
+    examples: 0,
+    askStats: { shown: 1, skipped: 1, modified: 0 },
+  });
+  await rearm(page);
+  await arm(page, 81);
+  await expect(card).toBeVisible();
+  await expect(card.getByText('基础建议与个性化建议不一致')).toBeVisible();
+  await card.getByText('伤感').click();
+  await card.getByText('保存标签').click();
+  await expect(card.getByText('已保存听后标注')).toBeVisible();
+  expect(await learning(page)).toMatchObject({
+    examples: 1,
+    askStats: { shown: 2, skipped: 1, modified: 1 },
+  });
+  await card.getByRole('button', { name: '撤销' }).click();
+  await expect(card).toHaveCount(0);
+  expect(await learning(page)).toMatchObject({
+    examples: 0,
+    askStats: { shown: 2, skipped: 1, modified: 0 },
+  });
+  expect(
+    await page.evaluate(async () => {
+      const path = performance
+        .getEntriesByType('resource')
+        .find((x) => x.name.includes('/src/store/useMusicStore.ts'))!.name;
+      const store = (await import(path)).useMusicStore;
+      return store.getState().currentSong?.moods;
+    }),
+  ).toEqual(['轻快']);
+  await rearm(page);
+  await arm(page, 81);
+  await expect(card).toBeVisible();
+  await card.getByText('不再提醒').click();
+  await expect(card).toHaveCount(0);
+  expect(await learning(page)).toMatchObject({
+    reminders: false,
+    askStats: { shown: 3, dismissed: 1 },
+  });
 });
 test('联网核对须主动启用，展示版本来源和冲突', async ({ page }) => {
   let sent = 0;

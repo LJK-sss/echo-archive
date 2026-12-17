@@ -138,3 +138,10 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - 评估（`npm run eval:language`，200 首）：43 首有 `.t.lrc`；41 首原词 LRC 内嵌翻译行，排除 1509 行；5 首带版本标记（2 现场、3 改编/混音）；语种作答 162、一致 162、误判 0、弃答 38，与第三步一致。详见 `docs/纯音乐与语种可信度评估.md` 第四步。
 - 回归：typecheck、ESLint、66 条 Vitest（新增 edition 3 条、language +1、preferences +1）、Chrome Playwright 21 条（串行）、构建（dist/merged-preview，preview.config.ts 保留）全部通过。未推送、未部署。
 - 3.1 剩余：目录不足或同名多版本强配的专项评估；无词人声样例。之后进入 NEXT 3.2 反馈成本可控。
+
+## 2026-12-17 第九轮：NEXT 3.2 反馈成本可控
+
+- 新增 `src/services/feedbackBudget.ts`：基础建议与个性化建议的分歧度（对称差/并集）、提问决策 `askReason`（分歧 ≥ 0.5 优先；否则 25% 随机抽样；最近 12 小时问过的歌手或第一曲风跳过）、`addAsk`/`recordAsk` 本地计数（显示/跳过/确认/修改/关闭提醒，最近 2 条只存歌 id、歌手、曲风、时间，不存歌词）。
+- `src/services/learning.ts` 的 `useLearning` 增加 `askStats`。`ListeningFeedback.tsx`：卡片写明为何提问；× 改为「跳过」；45 秒未操作按跳过计；保存后区分确认（与原建议一致）/修改，并显示 10 秒「撤销」（恢复歌曲标签、学习样本、提问计数）；「不再提醒」记关闭。
+- `LearningReport.tsx` 新增「听后提问」计数与样本不足提示（<5 次只展示计数不下结论）、「最近变化」最近 3 条反馈与总样本量；新增「清空提问统计」，重置学习同时清空。
+- 单测 `feedbackBudget.test.ts` 5 条；e2e `listening.spec.ts` 改为分歧样例并新增跳过/撤销/关闭提醒用例（22 条）。回归：typecheck、ESLint、71 条 Vitest、22 条 Playwright（串行）、构建（dist/merged-preview）通过。未推送、未部署。详见 [反馈成本控制](反馈成本控制.md)。

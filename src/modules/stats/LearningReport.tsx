@@ -1,6 +1,20 @@
-import { useLearning, f1 } from '../../services/learning';
+import { useLearning, f1, type Example } from '../../services/learning';
+import { ASK_SAMPLE_MIN, EMPTY_ASK_STATS } from '../../services/feedbackBudget';
+import { useMusicStore } from '../../store/useMusicStore';
+
+const SOURCE_LABEL: Record<NonNullable<Example['source']>, string> = {
+  listen: '听后标注',
+  edit: '主动修改',
+  accept: '逐首采纳',
+  batch: '批量采纳',
+};
+
 export function LearningReport() {
-  const { enabled, examples, reminders, plays } = useLearning();
+  const { enabled, examples, reminders, plays, askStats } = useLearning();
+  const songs = useMusicStore((s) => s.songs);
+  const titleOf = (id: string) => songs.find((s) => s.id === id)?.title ?? '已移除的歌曲';
+  const ask = { ...EMPTY_ASK_STATS, ...(askStats ?? {}) };
+  const recent = examples.slice(-3).reverse();
   const personal = examples.filter((e) => e.source === 'listen');
   const paired = personal.filter((e) => e.prior);
   const pairs = examples.filter(
@@ -39,15 +53,61 @@ export function LearningReport() {
         </label>
         <button
           className="accent-text disabled:opacity-40"
-          disabled={!examples.length && !Object.keys(plays ?? {}).length}
+          disabled={!ask.shown}
           onClick={() => {
-            if (confirm('清空个人学习记录和权重？已保存的歌曲标签会保留。'))
-              useLearning.setState({ examples: [], plays: {} });
+            if (confirm('清空听后提问的计数？已保存的歌曲标签和学习记录不受影响。'))
+              useLearning.setState({ askStats: undefined });
+          }}
+        >
+          清空提问统计
+        </button>
+        <button
+          className="accent-text disabled:opacity-40"
+          disabled={!examples.length && !Object.keys(plays ?? {}).length && !ask.shown}
+          onClick={() => {
+            if (confirm('清空个人学习记录、提问统计和权重？已保存的歌曲标签会保留。'))
+              useLearning.setState({ examples: [], plays: {}, askStats: undefined });
           }}
         >
           重置学习
         </button>
       </div>
+      <h4 className="font-semibold">听后提问 · 共显示 {ask.shown} 次</h4>
+      <p>
+        跳过 {ask.skipped} 次 · 确认 {ask.confirmed} 次 · 修改 {ask.modified} 次 ·
+        关闭提醒 {ask.dismissed} 次
+      </p>
+      {ask.shown > 0 && ask.shown < ASK_SAMPLE_MIN ? (
+        <p className="text-xs opacity-75">
+          样本还少（只有 {ask.shown} 次），这些数字只作记录，暂不据此下结论。
+        </p>
+      ) : null}
+      <p className="text-xs opacity-75">
+        只在本机汇总计数，不保存歌词内容。优先询问基础建议与个性化建议不一致的歌曲，另保留约四分之一随机抽样；最近
+        12 小时问过的歌手或曲风会先跳过。
+      </p>
+      <h4 className="font-semibold">
+        最近变化 · 最近 {recent.length} 条 / 共 {examples.length} 条反馈
+      </h4>
+      {recent.length ? (
+        <ul className="space-y-1 text-xs">
+          {recent.map((e) => (
+            <li key={e.id + e.source + e.actual.join()} className="leading-5">
+              {e.source ? SOURCE_LABEL[e.source] : '反馈'} · 《{titleOf(e.id)}》 ·
+              {f1(e.prediction, e.actual) < 1
+                ? `预测 ${e.prediction.join('/') || '无'} → 你的选择 ${e.actual.join('/') || '无'}`
+                : '与预测一致'}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs opacity-75">还没有反馈记录。</p>
+      )}
+      {examples.length > 0 && examples.length < ASK_SAMPLE_MIN ? (
+        <p className="text-xs opacity-75">
+          反馈样本还少（{examples.length} 条），不足以说明长期效果。
+        </p>
+      ) : null}
       <p>
         最近 {examples.length} 次反馈 · 标签有差异 {changed.length} 次 · 听后标注{' '}
         {personal.length} 次

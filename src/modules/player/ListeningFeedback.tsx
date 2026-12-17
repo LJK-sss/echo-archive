@@ -1,30 +1,41 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { useLearning, recordFeedback } from '../../services/learning';
+import {
+  askEligible,
+  askReason,
+  recordAsk,
+  type AskStats,
+} from '../../services/feedbackBudget';
 import { useMusicStore } from '../../store/useMusicStore';
 import { useJob } from '../../services/organize';
 import { moods } from '../library/metadata';
 import { normalizeMoods } from '../../utils/tags';
 import type { Song } from '../../types/music';
 
-function eligible(song: Song, now: number) {
-  const state = useLearning.getState();
-  return (
-    state.reminders !== false &&
-    (song.moodOrigin === 'batch' ||
-      (!song.moodOrigin &&
-        (song.autoMoods || (!song.moods.length && song.autoMoods !== false)))) &&
-    (state.snoozed?.[song.id] ?? 0) <= now
-  );
+type Saved = {
+  prevSong: Song;
+  prevStats: AskStats | undefined;
+  prevExampleCount: number;
+  tags: string[];
+};
+
+function sameTags(a: string[], b: string[]) {
+  const left = [...new Set(a)].sort().join('|');
+  const right = [...new Set(b)].sort().join('|');
+  return left === right;
 }
+
 export function ListeningFeedback({
   audio,
 }: {
   audio: RefObject<HTMLAudioElement | null>;
 }) {
   const [id, show] = useState('');
+  const [reason, setReason] = useState<'divergence' | 'sample'>('sample');
   const [chosen, pick] = useState<string[]>([]);
   const [draft, input] = useState('');
+  const [saved, setSaved] = useState<Saved | null>(null);
   const song = useMusicStore((s) => (id ? s.songs.find((t) => t.id === id) : undefined));
   const reminders = useLearning((s) => s.reminders);
   useEffect(() => {
@@ -52,7 +63,7 @@ export function ListeningFeedback({
         });
       const now = Date.now();
       if (
-        !eligible(current, now) ||
+        state.reminders === false ||
         document.querySelector('dialog[open],[data-listening]') ||
         document.hidden
       )
@@ -63,13 +74,18 @@ export function ListeningFeedback({
         now - Number(sessionStorage.getItem('echo-asked-at') || 0) < 300000
       )
         return;
+      const why = askReason(current, state.askStats, now, state.snoozed);
+      if (why === 'none') return;
       sessionStorage.setItem('echo-asks', String(count + 1));
       sessionStorage.setItem('echo-asked-at', String(now));
+      recordAsk('shown', current, now);
       useLearning.setState({
         snoozed: { ...state.snoozed, [current.id]: now + 7 * 86400000 },
       });
       pick([]);
       input('');
+      setReason(why);
+      setSaved(null);
       show(current.id);
     }
     el.addEventListener('loadstart', reset);
@@ -81,16 +97,77 @@ export function ListeningFeedback({
   }, [audio]);
   useEffect(() => {
     if (!id) return;
-    const t = setTimeout(() => show(''), 45000);
+    const t = setTimeout(() => {
+      recordAsk('skipped');
+      show('');
+    }, 45000);
     return () => clearTimeout(t);
   }, [id]);
-  if (!song || reminders === false || !eligible(song, Infinity)) return null;
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(null), 10000);
+    return () => clearTimeout(t);
+  }, [saved]);
+  function undo() {
+    if (!saved) return;
+    const state = useMusicStore.getState();
+    const songs = state.songs.map((s) =>
+      s.id === saved.prevSong.id ? saved.prevSong : s,
+    );
+    useMusicStore.setState({
+      songs,
+      currentSong: songs.find((s) => s.id === state.currentSongId) ?? null,
+    });
+    const learning = useLearning.getState();
+    useLearning.setState({
+      examples:
+        learning.examples.length > saved.prevExampleCount
+          ? learning.examples.slice(0, saved.prevExampleCount)
+          : learning.examples,
+      askStats: saved.prevStats,
+    });
+    setSaved(null);
+    state.showToast('info', '已撤销这次听后标注');
+  }
+  if (saved) {
+    return (
+      <aside
+        data-listening
+        aria-label="听后标注"
+        className="glass-modal fixed bottom-36 right-3 z-50 max-h-[60dvh] w-[min(24rem,94vw)] space-y-3 overflow-auto rounded-2xl border border-slate-400/30 p-4 text-sm shadow-2xl md:bottom-28 md:right-6"
+      >
+        <p className="text-xs opacity-75">已保存听后标注</p>
+        <strong className="block truncate">
+          《{saved.prevSong.title}》 · {saved.tags.join(' · ')}
+        </strong>
+        <div className="flex items-center justify-between">
+          <span className="text-xs opacity-70">10 秒内可撤销</span>
+          <button className="accent-btn rounded-full px-4 py-2 text-white" onClick={undo}>
+            撤销
+          </button>
+        </div>
+      </aside>
+    );
+  }
+  if (
+    !song ||
+    reminders === false ||
+    !askEligible(song, useLearning.getState().snoozed, Infinity)
+  )
+    return null;
   const normalized = normalizeMoods([...chosen, draft]);
   const tags = normalized.tags;
   function submit() {
     const state = useMusicStore.getState();
     const latest = state.songs.find((s) => s.id === id);
-    if (!latest || !eligible(latest, Infinity) || !tags.length) return;
+    if (
+      !latest ||
+      !askEligible(latest, useLearning.getState().snoozed, Infinity) ||
+      !tags.length
+    )
+      return;
+    const before = useLearning.getState();
+    const unchanged = sameTags(latest.moods, tags);
     recordFeedback(latest, tags, true, true);
     const songs = state.songs.map((s) =>
       s.id === id
@@ -108,8 +185,15 @@ export function ListeningFeedback({
       songs,
       currentSong: songs.find((s) => s.id === state.currentSongId) ?? null,
     });
+    recordAsk(unchanged ? 'confirmed' : 'modified');
+    setSaved({
+      prevSong: latest,
+      prevStats: before.askStats,
+      prevExampleCount: before.examples.length,
+      tags,
+    });
     show('');
-    state.showToast('success', '已保存你的心情标签');
+    state.showToast('success', unchanged ? '已确认原有心情标签' : '已保存你的心情标签');
   }
   return (
     <aside
@@ -118,15 +202,23 @@ export function ListeningFeedback({
       className="glass-modal fixed bottom-36 right-3 z-50 max-h-[60dvh] w-[min(24rem,94vw)] space-y-3 overflow-auto rounded-2xl border border-slate-400/30 p-4 text-sm shadow-2xl md:bottom-28 md:right-6"
     >
       <div className="flex items-center justify-between gap-2">
-        <strong className="truncate">听《{song.title}》是什么感觉？</strong>
+        <strong className="min-w-0 truncate">听《{song.title}》是什么感觉？</strong>
         <button
-          aria-label="稍后再说"
+          aria-label="跳过"
           className="rounded-full p-2 hover:bg-slate-400/20"
-          onClick={() => show('')}
+          onClick={() => {
+            recordAsk('skipped');
+            show('');
+          }}
         >
           <X size={18} />
         </button>
       </div>
+      <p className="text-xs opacity-70">
+        {reason === 'divergence'
+          ? '基础建议与个性化建议不一致，所以优先问你'
+          : '随机抽样：只问少量歌曲，不会逐首追问'}
+      </p>
       <div className="flex flex-wrap gap-2">
         {moods.map((t) => (
           <button
@@ -153,6 +245,7 @@ export function ListeningFeedback({
         <button
           className="p-2 text-xs opacity-80"
           onClick={() => {
+            recordAsk('dismissed');
             useLearning.setState({ reminders: false });
             show('');
             useMusicStore.getState().showToast('success', '已关闭，可在统计页重新开启');

@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import type { Song } from '../types/music';
 import { topTags } from '../utils/mood';
 import { moods } from '../modules/library/metadata';
+import type { AskStats } from './feedbackBudget';
 
 export type Example = {
   id: string;
@@ -24,6 +25,7 @@ type Learning = {
   reminders?: boolean;
   snoozed?: Record<string, number>;
   plays?: Record<string, number>;
+  askStats?: AskStats;
   enabled: boolean;
   examples: Example[];
 };
