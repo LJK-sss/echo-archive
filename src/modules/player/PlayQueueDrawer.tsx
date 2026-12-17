@@ -30,6 +30,7 @@ export function PlayQueueDrawer({
 }: PlayQueueDrawerProps) {
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const [entered, setEntered] = useState(false);
+  const [failedCovers, setFailedCovers] = useState<Record<string, string>>({});
 
   const songs = useMusicStore((s) => s.songs);
   const queue = useMusicStore((s) => s.queue);
@@ -180,6 +181,8 @@ export function PlayQueueDrawer({
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
           {queueSongs.map((song, idx) => {
             const isCurrent = song.id === currentSongId;
+            const hasCoverImage =
+              Boolean(song.coverUrl) && failedCovers[song.id] !== song.coverUrl;
             return (
               <li
                 key={song.id}
@@ -200,9 +203,40 @@ export function PlayQueueDrawer({
                   className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                 >
                   <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-[11px] font-bold text-white shadow-sm ${song.coverGradient}`}
+                    className={`relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br text-[11px] font-bold text-white shadow-sm ring-1 ring-black/10 dark:ring-white/10 ${song.coverGradient}`}
                   >
-                    {isCurrent && isPlaying ? (
+                    {hasCoverImage ? (
+                      <>
+                        <img
+                          src={song.coverUrl}
+                          alt={`${song.title} 封面`}
+                          loading="lazy"
+                          onError={() =>
+                            setFailedCovers((prev) => ({
+                              ...prev,
+                              [song.id]: song.coverUrl ?? '',
+                            }))
+                          }
+                          className="h-full w-full object-cover"
+                        />
+                        {isCurrent && (
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/40">
+                            {isPlaying ? (
+                              <span
+                                className="flex h-3.5 items-end gap-[2px]"
+                                data-testid="queue-playing-indicator"
+                              >
+                                <span className="eq-1 h-3.5 w-[2px] rounded-full bg-white" />
+                                <span className="eq-2 h-3.5 w-[2px] rounded-full bg-white" />
+                                <span className="eq-3 h-3.5 w-[2px] rounded-full bg-white" />
+                              </span>
+                            ) : (
+                              <Music2 className="h-3.5 w-3.5 animate-pulse text-white" />
+                            )}
+                          </span>
+                        )}
+                      </>
+                    ) : isCurrent && isPlaying ? (
                       <span
                         className="flex h-3.5 items-end gap-[2px]"
                         data-testid="queue-playing-indicator"

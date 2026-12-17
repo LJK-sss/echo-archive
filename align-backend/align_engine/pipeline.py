@@ -453,6 +453,261 @@ def _build_anchor_windows(
     return windows
 
 
+LRC_TRUSTED_GUARD_SEC = 2.0
+
+
+def _clean_lrc_anchors(
+    raw_anchors: List[Optional[float]],
+    duration_sec: float,
+    offset_sec: float,
+) -> Tuple[List[Optional[float]], List[bool]]:
+    """
+    Separate trustworthy LRC timestamps from broken/squeezed/colliding ones.
+    Returns (cleaned_anchors, is_trusted_flags) where untrusted lines are set to None
+    so downstream windowing re-aligns them freely instead of slicing bad audio windows.
+    """
+    n = len(raw_anchors)
+    cleaned: List[Optional[float]] = [None] * n
+    trusted: List[bool] = [False] * n
+
+    # Pass 1: Basic bounds & monotonicity / reversal check
+    # Preserves healthy prefix + user-edited nails while clearing stale/colliding subsequent lines.
+    last_good_t: Optional[float] = None
+    for i, raw_t in enumerate(raw_anchors):
+        if raw_t is None or raw_t < 0.0 or raw_t >= duration_sec - 0.05:
+            continue
+        if raw_t < offset_sec - 0.25:
+            continue
+        # Zero-second pile-up (multiple lines at 00:00.00 or non-first line at 0s)
+        if raw_t <= 0.05 and (i > 0 or (i + 1 < n and raw_anchors[i + 1] is not None and raw_anchors[i + 1] <= 0.05)):
+            continue
+        if last_good_t is not None and raw_t <= last_good_t + 0.05:
+            # Time reversal or exact collision with earlier trusted line -> stale/bad anchor
+            continue
+        # Guard against a single wild forward outlier (e.g. one line jumped way ahead of 2+ monotonic successors)
+        if last_good_t is not None and i + 2 < n:
+            succ = [
+                t
+                for t in raw_anchors[i + 1 : min(n, i + 5)]
+                if t is not None and last_good_t + 0.2 < t < raw_t - 0.5
+            ]
+            if len(succ) >= 2 and all(succ[k] < succ[k + 1] for k in range(len(succ) - 1)):
+                continue
+
+        cleaned[i] = float(raw_t)
+        trusted[i] = True
+        last_good_t = float(raw_t)
+
+    # Pass 2: Detect squeezed/teleport runs (<= 0.45s gap) without blaming a healthy preceding nail
+    prev_raw_t: Optional[float] = None
+    last_trusted_t: Optional[float] = None
+    for i in range(n):
+        t = cleaned[i]
+        if t is None:
+            continue
+        # If this line is squeezed right after the raw predecessor OR last trusted anchor -> untrusted
+        if prev_raw_t is not None and (t - prev_raw_t) <= 0.45:
+            cleaned[i] = None
+            trusted[i] = False
+            prev_raw_t = t
+            continue
+        if last_trusted_t is not None and (t - last_trusted_t) <= 0.45:
+            cleaned[i] = None
+            trusted[i] = False
+            prev_raw_t = t
+            continue
+
+        # Check if this line starts a collapsed tail after a huge jump (>= 20s)
+        # (e.g. TIFA stalled across an interlude and crammed the rest of the song near the end).
+        if last_trusted_t is not None and (t - last_trusted_t) >= 20.0 and i + 2 < n:
+            tail_times = [cleaned[k] for k in range(i, n) if cleaned[k] is not None]
+            if len(tail_times) >= 3:
+                squeezed_in_tail = sum(
+                    1
+                    for k in range(len(tail_times) - 1)
+                    if (tail_times[k + 1] - tail_times[k]) <= 0.45
+                )
+                tail_span = tail_times[-1] - tail_times[0]
+                avg_line_sec = tail_span / max(1, len(tail_times) - 1)
+                if squeezed_in_tail >= 2 or avg_line_sec < 2.2:
+                    for k in range(i, n):
+                        cleaned[k] = None
+                        trusted[k] = False
+                    break
+
+        prev_raw_t = t
+        last_trusted_t = t
+
+    return cleaned, trusted
+
+
+def _build_lrc_repair_windows(
+    prepared_lines: List[PreparedLyricLine],
+    cleaned_anchors: List[Optional[float]],
+    trusted_flags: List[bool],
+    duration_sec: float,
+    offset_sec: float,
+) -> List[AnchorWindow]:
+    """
+    Build windows tailored for LRC refinement & progressive repair:
+    - Trusted-only runs: tight local windows (<= 8 lines / 32s, ±1.2s) for gentle micro-refinement.
+    - Untrusted (bad-anchor) runs: anchored on the immediately preceding trusted line (as a vocal nail)
+      and stretched all the way to the next trusted anchor (or song end if no next trusted anchor).
+    """
+    n = len(prepared_lines)
+    if n == 0:
+        return []
+
+    if all(trusted_flags):
+        return _build_anchor_windows(
+            prepared_lines,
+            cleaned_anchors,
+            [None] * n,
+            duration_sec,
+            offset_sec,
+            pad_sec=1.2,
+            gap_split_sec=5.0,
+            max_window_sec=32.0,
+            max_window_lines=8,
+        )
+
+    # Identify maximal untrusted spans [u_start, u_end)
+    untrusted_spans: List[Tuple[int, int]] = []
+    i = 0
+    while i < n:
+        if not trusted_flags[i]:
+            s = i
+            while i < n and not trusted_flags[i]:
+                i += 1
+            untrusted_spans.append((s, i))
+        else:
+            i += 1
+
+    # Mark which line index starts each repair window (pulling in 1 preceding trusted nail if available)
+    segments: List[Tuple[str, int, int]] = []  # ("trusted" | "repair", start_idx, end_idx)
+    cursor = 0
+    for u_start, u_end in untrusted_spans:
+        nail_start = u_start - 1 if (u_start > cursor and trusted_flags[u_start - 1]) else u_start
+        if nail_start > cursor:
+            segments.append(("trusted", cursor, nail_start))
+        segments.append(("repair", nail_start, u_end))
+        cursor = u_end
+    if cursor < n:
+        segments.append(("trusted", cursor, n))
+
+    windows: List[AnchorWindow] = []
+    for kind, s_idx, e_idx in segments:
+        if kind == "trusted":
+            sub_prepared = prepared_lines[s_idx:e_idx]
+            sub_anchors = cleaned_anchors[s_idx:e_idx]
+            # Bound the last trusted line's end by the next segment's first trusted anchor if known
+            next_bound = duration_sec
+            if e_idx < n and cleaned_anchors[e_idx] is not None:
+                next_bound = min(duration_sec, float(cleaned_anchors[e_idx]) + 0.5)
+            sub_wins = _build_anchor_windows(
+                sub_prepared,
+                sub_anchors,
+                [None] * len(sub_prepared),
+                next_bound,
+                offset_sec,
+                pad_sec=1.2,
+                gap_split_sec=5.0,
+                max_window_sec=32.0,
+                max_window_lines=8,
+            )
+            for w in sub_wins:
+                windows.append(
+                    AnchorWindow(
+                        line_start=s_idx + w.line_start,
+                        line_end=s_idx + w.line_end,
+                        win_start_sec=w.win_start_sec,
+                        win_end_sec=w.win_end_sec,
+                        anchor_starts=w.anchor_starts,
+                        anchor_ends=w.anchor_ends,
+                    )
+                )
+        else:
+            # Repair span: start right at the nail (or previous trusted line / offset_sec),
+            # extend all the way to the NEXT trusted anchor (or duration_sec if none).
+            if cleaned_anchors[s_idx] is not None:
+                win_start = max(offset_sec, float(cleaned_anchors[s_idx]) - 0.5)
+            elif s_idx > 0 and cleaned_anchors[s_idx - 1] is not None:
+                win_start = max(offset_sec, float(cleaned_anchors[s_idx - 1]) + 0.5)
+            else:
+                win_start = offset_sec
+
+            next_trusted_t: Optional[float] = None
+            for k in range(e_idx, n):
+                if trusted_flags[k] and cleaned_anchors[k] is not None:
+                    next_trusted_t = float(cleaned_anchors[k])
+                    break
+
+            if next_trusted_t is not None:
+                win_end = min(duration_sec, max(win_start + 2.0, next_trusted_t + 0.5))
+            else:
+                win_end = duration_sec
+
+            span_len = max(1, e_idx - s_idx)
+            step = max(0.5, (win_end - win_start) / span_len)
+            fallback_starts = [
+                float(cleaned_anchors[idx]) if cleaned_anchors[idx] is not None else min(win_end - 0.2, win_start + (idx - s_idx) * step)
+                for idx in range(s_idx, e_idx)
+            ]
+            fallback_ends = [min(win_end, st + min(4.0, step)) for st in fallback_starts]
+            windows.append(
+                AnchorWindow(
+                    line_start=s_idx,
+                    line_end=e_idx,
+                    win_start_sec=win_start,
+                    win_end_sec=win_end,
+                    anchor_starts=fallback_starts,
+                    anchor_ends=fallback_ends,
+                )
+            )
+
+    return windows
+
+
+def _apply_trusted_anchor_guard(
+    raw_lines: List[Dict[str, Any]],
+    cleaned_anchors: List[Optional[float]],
+    trusted_flags: List[bool],
+    duration_sec: float,
+    *,
+    max_shift_sec: float = LRC_TRUSTED_GUARD_SEC,
+) -> int:
+    """
+    Enforce a strict ±max_shift_sec guardrail on trusted LRC anchors.
+    If TIFA shifts a trusted line beyond max_shift_sec or produces a degraded duration
+    (<= 0.45s or >= 20.0s), revert that line's beginSec to the original trusted anchor.
+    Untrusted lines are left untouched so TIFA can freely repair them.
+    """
+    n = len(raw_lines)
+    reverted = 0
+    for i in range(n):
+        if not trusted_flags[i] or cleaned_anchors[i] is None:
+            continue
+        orig_t = float(cleaned_anchors[i])
+        cur_b = float(raw_lines[i]["beginSec"])
+        cur_e = float(raw_lines[i]["endSec"])
+        cur_dur = cur_e - cur_b
+        degraded = cur_dur <= 0.45 or cur_dur >= 20.0
+        if abs(cur_b - orig_t) > max_shift_sec or degraded:
+            next_bound = duration_sec
+            if i + 1 < n:
+                nxt_t = float(cleaned_anchors[i + 1]) if (trusted_flags[i + 1] and cleaned_anchors[i + 1] is not None) else float(raw_lines[i + 1]["beginSec"])
+                if nxt_t > orig_t + 0.3:
+                    next_bound = min(duration_sec, nxt_t)
+            safe_end = min(next_bound, max(orig_t + 0.6, min(cur_e, orig_t + 8.0) if cur_e > orig_t + 0.45 else orig_t + 4.0))
+            raw_lines[i] = dict(raw_lines[i])
+            raw_lines[i]["beginSec"] = orig_t
+            raw_lines[i]["endSec"] = max(orig_t + 0.3, safe_end)
+            raw_lines[i]["lastTokenBeginSec"] = orig_t
+            raw_lines[i]["lastTokenEndSec"] = raw_lines[i]["endSec"]
+            reverted += 1
+    return reverted
+
+
 def _slice_wav_mono(src_wav: Path, dst_wav: Path, start_sec: float, end_sec: float) -> None:
     """Fast PCM WAV slicing via soundfile (no subprocess overhead)."""
     with sf.SoundFile(str(src_wav)) as f_in:
@@ -981,6 +1236,7 @@ def run_alignment_pipeline(
     strip_credits: bool = True,
     input_mode: str = "txt",
     align_strategy: str = "tifa_global",
+    refine_from_line: Optional[int] = None,
     config: Optional[AlignConfig] = None,
     progress_callback: Optional[ProgressCallback] = None,
     cancel_token: Optional[CancellationToken] = None,
@@ -1013,6 +1269,8 @@ def run_alignment_pipeline(
         raise ValueError(f"不支持的对齐策略 '{align_strategy}'，可选: {list(ALIGN_STRATEGIES)}")
     if offset_sec < 0.0:
         raise ValueError("offset_sec 不能为负数")
+    if refine_from_line is not None and refine_from_line < 1:
+        raise ValueError("refine_from_line 必须为 >= 1 的行号（1-based）")
 
     def _check_cancel(stage: str) -> None:
         if cancel_token is not None:
@@ -1028,6 +1286,10 @@ def run_alignment_pipeline(
         )
         if not prepared_lines:
             raise ValueError("歌词内容为空，请提供纯文本或 LRC 歌词")
+        if refine_from_line is not None and refine_from_line > len(prepared_lines):
+            raise ValueError(
+                f"refineFromLine ({refine_from_line}) 超出有效歌词行数 ({len(prepared_lines)})"
+            )
 
         timing = StageTiming()
         vram_peaks: List[float] = []
@@ -1110,34 +1372,107 @@ def run_alignment_pipeline(
         skipped_tokens_count = 0
         expected_tokens = 0
 
-        if align_strategy == "lrc_anchor":
-            valid_anchors = [pl.anchorSec for pl in prepared_lines if pl.anchorSec is not None]
-            distinct_anchors = len({round(t, 1) for t in valid_anchors if t is not None})
-            min_required = max(2, int(len(prepared_lines) * 0.5))
-            if input_mode != "lrc" or len(valid_anchors) < min_required or distinct_anchors < 2:
+        if refine_from_line is not None and input_mode == "lrc":
+            # Explicit progressive repair: lock lines [0 .. lock_count-1] at 0.00s shift,
+            # and re-align [lock_count .. n-1] freely from the last locked anchor to song end.
+            lock_count = refine_from_line - 1
+            n_lines = len(prepared_lines)
+
+            locked_raw: List[Dict[str, Any]] = []
+            last_locked_t: Optional[float] = None
+            for idx in range(lock_count):
+                pl = prepared_lines[idx]
+                t_b = float(pl.anchorSec) if pl.anchorSec is not None else (last_locked_t if last_locked_t is not None else offset_sec)
+                if last_locked_t is not None and t_b < last_locked_t:
+                    t_b = last_locked_t
+                last_locked_t = t_b
+                locked_raw.append(
+                    {
+                        "text": pl.displayText,
+                        "sungText": pl.sungText,
+                        "beginSec": t_b,
+                        "endSec": min(duration_sec, t_b + 4.0),
+                        "lastTokenBeginSec": t_b,
+                        "lastTokenEndSec": min(duration_sec, t_b + 4.0),
+                    }
+                )
+            for idx in range(lock_count - 1):
+                nxt_b = float(locked_raw[idx + 1]["beginSec"])
+                cur_b = float(locked_raw[idx]["beginSec"])
+                locked_raw[idx]["endSec"] = max(cur_b + 0.3, min(nxt_b, cur_b + 8.0))
+                locked_raw[idx]["lastTokenEndSec"] = locked_raw[idx]["endSec"]
+
+            # Include the last locked line as a vocal nail so TIFA knows where the suffix begins,
+            # then restore its exact locked timestamp after alignment.
+            has_nail = lock_count > 0 and prepared_lines[lock_count - 1].anchorSec is not None
+            tail_start_idx = (lock_count - 1) if has_nail else lock_count
+            tail_prepared = prepared_lines[tail_start_idx:]
+            tail_audio_start = (
+                max(offset_sec, float(prepared_lines[lock_count - 1].anchorSec) - 0.5)
+                if has_nail
+                else (max(offset_sec, last_locked_t) if last_locked_t is not None else offset_sec)
+            )
+            tail_window = AnchorWindow(
+                line_start=0,
+                line_end=len(tail_prepared),
+                win_start_sec=tail_audio_start,
+                win_end_sec=duration_sec,
+                anchor_starts=[tail_audio_start] * len(tail_prepared),
+                anchor_ends=[min(duration_sec, tail_audio_start + 3.0)] * len(tail_prepared),
+            )
+            strategy_used = "lrc_anchor"
+            strategy_note = (
+                f"已锁定前 {lock_count} 句（0s 改动），从第 {refine_from_line} 句起"
+                f"（音频 {tail_audio_start:.2f}s–{duration_sec:.2f}s）使用 TIFA 重新对齐后续 {n_lines - lock_count} 句"
+            )
+            _emit(progress_callback, "aligning", 65, strategy_note)
+            t_align = time.perf_counter()
+            tail_raw, skipped_tokens_count, expected_tokens = run_windowed_tifa_alignment(
+                cached_vocals_wav,
+                tail_prepared,
+                [tail_window],
+                language,
+                cfg,
+                cancel_token=cancel_token,
+            )
+            timing.alignSec = time.perf_counter() - t_align
+            _clear_cuda_cache()
+
+            suffix_raw = tail_raw[1:] if has_nail else tail_raw
+            if lock_count > 0 and suffix_raw:
+                first_suf_b = float(suffix_raw[0]["beginSec"])
+                last_lk_b = float(locked_raw[-1]["beginSec"])
+                locked_raw[-1]["endSec"] = max(last_lk_b + 0.3, min(first_suf_b, last_lk_b + 8.0))
+                locked_raw[-1]["lastTokenEndSec"] = locked_raw[-1]["endSec"]
+            raw_lines = locked_raw + suffix_raw
+
+        elif align_strategy == "lrc_anchor":
+            raw_anchors = [pl.anchorSec for pl in prepared_lines]
+            cleaned_anchors, trusted_flags = _clean_lrc_anchors(raw_anchors, duration_sec, offset_sec)
+            trusted_count = sum(1 for f in trusted_flags if f)
+            cleared_count = len(prepared_lines) - trusted_count
+            distinct_anchors = len({round(t, 1) for t in cleaned_anchors if t is not None})
+
+            if input_mode != "lrc" or trusted_count < 2 or distinct_anchors < 2:
                 strategy_used = "tifa_global"
                 strategy_note = (
-                    f"LRC 有效锚点不足（mode={input_mode}, 有效时间戳 {len(valid_anchors)}/{len(prepared_lines)} 行），"
+                    f"LRC 有效可信锚点不足（mode={input_mode}, 可信 {trusted_count}/{len(prepared_lines)} 行），"
                     "已自动安全回退至 TIFA 全局对齐"
                 )
                 _emit(progress_callback, "aligning", 62, strategy_note)
             else:
-                anchor_starts = [pl.anchorSec for pl in prepared_lines]
-                anchor_ends: List[Optional[float]] = [None] * len(prepared_lines)
-                windows = _build_anchor_windows(
+                windows = _build_lrc_repair_windows(
                     prepared_lines,
-                    anchor_starts,
-                    anchor_ends,
+                    cleaned_anchors,
+                    trusted_flags,
                     duration_sec,
                     offset_sec,
-                    pad_sec=3.0,
                 )
-                strategy_note = f"基于已有 LRC 锚点切分 {len(windows)} 个缓冲窗（±3.0s）完成 TIFA 精修"
                 _emit(
                     progress_callback,
                     "aligning",
                     65,
-                    f"正在基于 LRC 时间戳分 {len(windows)} 窗运行 TIFA 精修对齐...",
+                    f"已保留 {trusted_count} 句可信锚点、清零 {cleared_count} 句异常锚点，分 {len(windows)} 窗运行 TIFA 精修...",
                 )
                 t_align = time.perf_counter()
                 raw_lines, skipped_tokens_count, expected_tokens = run_windowed_tifa_alignment(
@@ -1150,6 +1485,18 @@ def run_alignment_pipeline(
                 )
                 timing.alignSec = time.perf_counter() - t_align
                 _clear_cuda_cache()
+
+                reverted_count = _apply_trusted_anchor_guard(
+                    raw_lines,
+                    cleaned_anchors,
+                    trusted_flags,
+                    duration_sec,
+                    max_shift_sec=LRC_TRUSTED_GUARD_SEC,
+                )
+                strategy_note = (
+                    f"LRC 精修分 {len(windows)} 窗完成（可信锚点 {trusted_count} 句、自动清零重跑 {cleared_count} 句、"
+                    f"触发 ±{LRC_TRUSTED_GUARD_SEC:.2f}s 护栏保底 {reverted_count} 句）"
+                )
 
         elif align_strategy == "whisper_tifa":
             _check_cancel("whisper_anchoring")
@@ -1384,6 +1731,7 @@ def _cli() -> None:
     parser.add_argument("--offset", type=float, default=0.0, help="Intro offset in seconds")
     parser.add_argument("--input-mode", choices=list(INPUT_MODES), default="txt")
     parser.add_argument("--strategy", choices=list(ALIGN_STRATEGIES), default="tifa_global")
+    parser.add_argument("--refine-from-line", type=int, default=None, help="1-based line index to lock prefix and re-align from")
     parser.add_argument("--out-lrc", default="", help="Optional path to save aligned .lrc")
     parser.add_argument("--out-json", default="", help="Optional path to save full JSON result")
     args = parser.parse_args()
@@ -1402,6 +1750,7 @@ def _cli() -> None:
         offset_sec=args.offset,
         input_mode=args.input_mode,
         align_strategy=args.strategy,
+        refine_from_line=args.refine_from_line,
         progress_callback=on_progress,
     )
 

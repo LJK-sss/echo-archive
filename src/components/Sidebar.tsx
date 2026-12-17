@@ -20,7 +20,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof Music; badge?: string
   { id: 'ai-dj', label: '发现 / AI 点歌', icon: Sparkles },
   { id: 'library', label: '本地曲库', icon: Music },
   { id: 'stats', label: '数据统计', icon: BarChart3 },
-  { id: 'align-lab', label: '自动对轴', icon: SlidersHorizontal, badge: '选做' },
+  { id: 'align-lab', label: '自动对轴', icon: SlidersHorizontal },
 ];
 
 interface SidebarProps {

@@ -12,12 +12,16 @@ import {
   AlertTriangle,
   AudioWaveform,
   Crosshair,
+  Download,
   Magnet,
   Mic2,
   Music2,
   Pause,
+  Pin,
   Play,
+  RotateCcw,
   Save,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -62,6 +66,13 @@ export interface MultiTrackCanvasProps {
   blocks: TimelineBlock[];
   beforeBlocks?: TimelineBlock[] | null;
   onBlocksChange: Dispatch<SetStateAction<TimelineBlock[]>>;
+  onBlockDragEnd?: (blockId: string) => void;
+  onToggleBlockExcluded?: (blockId: string) => void;
+  canLockAnchor?: boolean;
+  anchorLockBlockId?: string | null;
+  lockedBlockIds?: Set<string>;
+  lockedLineNumber?: number | null;
+  onToggleAnchorLock?: (blockId: string) => void;
   onWriteBack?: () => void;
   activeBlockIndex: number;
   activeTimeSec: number;
@@ -85,6 +96,13 @@ export function MultiTrackCanvas({
   blocks,
   beforeBlocks = null,
   onBlocksChange,
+  onBlockDragEnd,
+  onToggleBlockExcluded,
+  canLockAnchor = false,
+  anchorLockBlockId = null,
+  lockedBlockIds,
+  lockedLineNumber = null,
+  onToggleAnchorLock,
   onWriteBack,
   activeBlockIndex,
   activeTimeSec,
@@ -968,6 +986,69 @@ export function MultiTrackCanvas({
     [cancelSmoothScroll, drawVisibleCanvases, syncVisibleWindowIfNeeded],
   );
 
+  // Keyboard shortcut: Ctrl+Q (scroll left) / Ctrl+E (scroll right) on timeline
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.metaKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'q' && key !== 'e') return;
+
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const el = scrollContainerRef.current;
+      if (!el || el.clientWidth <= 0) return;
+
+      event.preventDefault();
+      if (followPlayheadRef.current) {
+        followPlayheadRef.current = false;
+        setFollowPlayhead(false);
+      }
+      smoothCatchUpRef.current = false;
+
+      const direction = key === 'q' ? -1 : 1;
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+      if (event.repeat) {
+        cancelSmoothScroll();
+        const stepPx = Math.max(120, Math.round(el.clientWidth * 0.28));
+        const nextScroll = safeClamp(
+          el.scrollLeft + direction * stepPx,
+          0,
+          maxScroll,
+        );
+        isProgrammaticScrollRef.current = true;
+        lastAutoScrollTargetRef.current = nextScroll;
+        el.scrollLeft = nextScroll;
+        scrollLeftRef.current = nextScroll;
+        syncVisibleWindowIfNeeded(nextScroll);
+        drawVisibleCanvases();
+      } else {
+        const stepPx = Math.max(180, Math.round(el.clientWidth * 0.45));
+        startSmoothScrollTo(
+          safeClamp(el.scrollLeft + direction * stepPx, 0, maxScroll),
+        );
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [
+    cancelSmoothScroll,
+    drawVisibleCanvases,
+    startSmoothScrollTo,
+    syncVisibleWindowIfNeeded,
+  ]);
+
   // 60fps interpolated playhead + synchronized scroll follower during playback
   useEffect(() => {
     if (!effectiveIsPlaying) {
@@ -1077,12 +1158,20 @@ export function MultiTrackCanvas({
     }
   }, [cancelSmoothScroll, scheduleCanvasDraw, syncVisibleWindowIfNeeded]);
 
-  // Global window pointermove/pointerup/pointercancel for block dragging
+  // Global window pointermove/pointerup/pointercancel + edge auto-scroll for block dragging
   useEffect(() => {
     if (!dragState) return undefined;
 
-    const handlePointerMove = (event: PointerEvent) => {
-      const deltaPx = event.clientX - dragState.startClientX;
+    let lastClientX = dragState.startClientX;
+    let autoScrollRafId: number | null = null;
+    let lastTickTime = performance.now();
+    let didMutateBlock = false;
+
+    const applyBlockDrag = (clientX: number) => {
+      const el = scrollContainerRef.current;
+      const currentScrollLeft = el ? el.scrollLeft : dragState.startScrollLeft;
+      const deltaPx =
+        clientX - dragState.startClientX + (currentScrollLeft - dragState.startScrollLeft);
       const deltaSec = deltaPx / pxPerSec;
 
       onBlocksChange((prevBlocks) => {
@@ -1178,15 +1267,85 @@ export function MultiTrackCanvas({
         }
 
         setSnapGuideSec(activeSnap);
+        if (nextBegin === block.beginSec && nextEnd === block.endSec) {
+          return prevBlocks;
+        }
+        didMutateBlock = true;
         const next = [...prevBlocks];
         next[idx] = { ...block, beginSec: nextBegin, endSec: nextEnd };
         return next;
       });
     };
 
+    const EDGE_ZONE_PX = 84;
+    const tickAutoScroll = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTickTime) / 1000));
+      lastTickTime = now;
+
+      const el = scrollContainerRef.current;
+      if (el && el.clientWidth > 0) {
+        const rect = el.getBoundingClientRect();
+        let velocityPxPerSec = 0;
+
+        if (lastClientX < rect.left + EDGE_ZONE_PX) {
+          const ratio = safeClamp(
+            (rect.left + EDGE_ZONE_PX - lastClientX) / EDGE_ZONE_PX,
+            0,
+            1.8,
+          );
+          velocityPxPerSec = -Math.min(1150, 180 + ratio * ratio * 440);
+        } else if (lastClientX > rect.right - EDGE_ZONE_PX) {
+          const ratio = safeClamp(
+            (lastClientX - (rect.right - EDGE_ZONE_PX)) / EDGE_ZONE_PX,
+            0,
+            1.8,
+          );
+          velocityPxPerSec = Math.min(1150, 180 + ratio * ratio * 440);
+        }
+
+        if (velocityPxPerSec !== 0) {
+          const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+          const nextScroll = safeClamp(
+            el.scrollLeft + velocityPxPerSec * dt,
+            0,
+            maxScroll,
+          );
+          if (Math.abs(nextScroll - el.scrollLeft) > 0.25) {
+            if (followPlayheadRef.current) {
+              followPlayheadRef.current = false;
+              setFollowPlayhead(false);
+            }
+            cancelSmoothScroll();
+            smoothCatchUpRef.current = false;
+            isProgrammaticScrollRef.current = true;
+            lastAutoScrollTargetRef.current = nextScroll;
+            el.scrollLeft = nextScroll;
+            scrollLeftRef.current = nextScroll;
+            syncVisibleWindowIfNeeded(nextScroll);
+            drawVisibleCanvases();
+            applyBlockDrag(lastClientX);
+          }
+        }
+      }
+
+      autoScrollRafId = requestAnimationFrame(tickAutoScroll);
+    };
+
+    autoScrollRafId = requestAnimationFrame(tickAutoScroll);
+
+    const handlePointerMove = (event: PointerEvent) => {
+      lastClientX = event.clientX;
+      applyBlockDrag(event.clientX);
+    };
+
     const handlePointerUp = () => {
+      const finishedBlockId = dragState.blockId;
+      const shouldNotifyEdit = didMutateBlock;
       setDragState(null);
       setSnapGuideSec(null);
+      if (shouldNotifyEdit) {
+        onBlockDragEnd?.(finishedBlockId);
+      }
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -1194,11 +1353,24 @@ export function MultiTrackCanvas({
     window.addEventListener('pointercancel', handlePointerUp);
 
     return () => {
+      if (autoScrollRafId !== null) {
+        cancelAnimationFrame(autoScrollRafId);
+      }
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [dragState, pxPerSec, snapEnabled, energyValleysSec, onBlocksChange]);
+  }, [
+    cancelSmoothScroll,
+    dragState,
+    drawVisibleCanvases,
+    energyValleysSec,
+    onBlockDragEnd,
+    onBlocksChange,
+    pxPerSec,
+    snapEnabled,
+    syncVisibleWindowIfNeeded,
+  ]);
 
   const handleLocalAuditionAt = useCallback(
     (targetSec: number) => {
@@ -1442,6 +1614,7 @@ export function MultiTrackCanvas({
         blockId,
         mode,
         startClientX: event.clientX,
+        startScrollLeft: scrollContainerRef.current?.scrollLeft ?? 0,
         origBegin: block.beginSec,
         origEnd: block.endSec,
         minBegin,
@@ -1481,6 +1654,58 @@ export function MultiTrackCanvas({
     return computeBeforeAfterDeltaMap(beforeBlocks, blocks);
   }, [hasAligned, beforeBlocks, blocks]);
 
+  const handleToggleExcluded = useCallback(
+    (blockId: string) => {
+      if (onToggleBlockExcluded) {
+        onToggleBlockExcluded(blockId);
+        return;
+      }
+      onBlocksChange((prev) =>
+        prev.map((b) =>
+          b.id === blockId ? { ...b, excluded: !b.excluded } : b,
+        ),
+      );
+    },
+    [onBlocksChange, onToggleBlockExcluded],
+  );
+
+  const activeBlockCount = useMemo(
+    () => blocks.filter((b) => !b.excluded).length,
+    [blocks],
+  );
+
+  const handleExportCurrentLyrics = useCallback(() => {
+    if (!selectedSong) return;
+    const activeBlocks = blocks.filter((b) => !b.excluded);
+    if (activeBlocks.length === 0) {
+      showToast('warning', '当前轨道暂无可导出的有效歌词');
+      return;
+    }
+    const standardLrc = serializeLrc(
+      activeBlocks.map((b) => ({
+        timeSec: Math.max(0, safeFinite(b.beginSec, 0)),
+        text: b.text,
+      })),
+    );
+    const safeFileName =
+      (selectedSong.title || 'lyrics')
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .trim() || 'lyrics';
+    const blob = new Blob([standardLrc], { type: 'text/plain;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = `${safeFileName}.lrc`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(objectUrl);
+    showToast(
+      'success',
+      `已导出《${selectedSong.title}》标准 LRC 歌词（共 ${activeBlocks.length} 句）`,
+    );
+  }, [blocks, selectedSong, showToast]);
+
   const renderEditableBlocks = () => {
     if (blocks.length === 0) {
       return (
@@ -1492,25 +1717,43 @@ export function MultiTrackCanvas({
 
     return visibleBlocks.map((block) => {
       const leftPx = block.beginSec * pxPerSec;
-      const widthPx = Math.max(24, (block.endSec - block.beginSec) * pxPerSec);
-      const isDraggingThis = dragState?.blockId === block.id;
+      const widthPx = Math.max(28, (block.endSec - block.beginSec) * pxPerSec);
+      const isExcluded = Boolean(block.excluded);
+      const isDraggingThis = !isExcluded && dragState?.blockId === block.id;
       const isActive =
-        activeBlockIndex >= 0 && blocks[activeBlockIndex]?.id === block.id;
-      const issueDescriptors = (block.issues ?? []).map(describeAlignIssue);
-      const issueSeverity = getBlockIssueSeverity(block.issues);
+        !isExcluded &&
+        activeBlockIndex >= 0 &&
+        blocks[activeBlockIndex]?.id === block.id;
+      const issueDescriptors = isExcluded
+        ? []
+        : (block.issues ?? []).map(describeAlignIssue);
+      const issueSeverity = isExcluded
+        ? 'none'
+        : getBlockIssueSeverity(block.issues);
       const issueTooltip =
         issueDescriptors.length > 0
           ? `\n⚠ 体检异常：${issueDescriptors.map((d) => `${d.label}（${d.detail}）`).join('；')}`
           : '';
-      const shiftDeltaSec = hasAligned
-        ? beforeAfterDeltaMap.get(block.id)
-        : undefined;
+      const shiftDeltaSec =
+        hasAligned && !isExcluded
+          ? beforeAfterDeltaMap.get(block.id)
+          : undefined;
       const hasVisibleShiftBadge =
         shiftDeltaSec !== undefined && Math.abs(shiftDeltaSec) >= 0.05;
       const shiftTooltip =
         shiftDeltaSec !== undefined
           ? `\n校准偏移：${formatShiftDeltaSec(shiftDeltaSec)}`
           : '';
+      const excludedTooltip = isExcluded
+        ? `\n[已去除] ${block.excludedReason || '该句已被手动去除，不参与自动对轴与保存（点击右上角还原）'}`
+        : '';
+      const isAnchorPinBlock =
+        canLockAnchor && !isExcluded && anchorLockBlockId === block.id;
+      const isLockedRange =
+        canLockAnchor && !isExcluded && Boolean(lockedBlockIds?.has(block.id));
+      const lockTooltip = isLockedRange
+        ? `\n[已锁定锚点] 第 1～${lockedLineNumber ?? ''} 句保持原时间戳，不参与重跑`
+        : '';
 
       return (
         <div
@@ -1520,45 +1763,64 @@ export function MultiTrackCanvas({
             width: `${widthPx}px`,
           }}
           onDoubleClick={() => handleLocalAuditionAt(block.beginSec)}
-          title={`${formatLrcTime(block.beginSec)} - ${formatLrcTime(block.endSec)} · ${block.text}（双击试听）${shiftTooltip}${issueTooltip}`}
+          title={`${formatLrcTime(block.beginSec)} - ${formatLrcTime(block.endSec)} · ${block.text}（双击试听）${lockTooltip}${excludedTooltip}${shiftTooltip}${issueTooltip}`}
           className={`group absolute bottom-2.5 top-2.5 flex items-center overflow-hidden rounded-xl border transition-shadow ${
-            isDraggingThis
-              ? 'z-30 border-rose-400 bg-rose-500/25 shadow-lg ring-2 ring-rose-400/50'
-              : issueSeverity === 'error'
-                ? isActive
-                  ? 'z-20 border-red-500 bg-red-500/25 shadow-sm ring-1 ring-red-400/70'
-                  : 'z-15 border-red-500/85 bg-red-500/15 hover:border-red-500 hover:bg-red-500/20 dark:border-red-400/80 dark:bg-red-500/20'
-                : issueSeverity === 'warning'
+            isExcluded
+              ? 'z-10 border-dashed border-slate-400/60 bg-slate-200/40 opacity-65 hover:opacity-95 dark:border-white/20 dark:bg-white/[0.04]'
+              : isDraggingThis
+                ? 'z-30 border-rose-400 bg-rose-500/25 shadow-lg ring-2 ring-rose-400/50'
+                : issueSeverity === 'error'
                   ? isActive
-                    ? 'z-20 border-amber-500 bg-amber-500/25 shadow-sm ring-1 ring-amber-400/70'
-                    : 'z-15 border-amber-500/85 bg-amber-500/15 hover:border-amber-500 hover:bg-amber-500/20 dark:border-amber-400/80 dark:bg-amber-500/20'
-                  : isActive
-                    ? 'accent-soft-bg z-20 border-rose-400/70 shadow-sm'
-                    : 'z-10 border-slate-300/80 bg-white/80 hover:border-rose-400/60 hover:bg-white dark:border-white/15 dark:bg-slate-800/80 dark:hover:bg-slate-800'
+                    ? 'z-20 border-red-500 bg-red-500/25 shadow-sm ring-1 ring-red-400/70'
+                    : 'z-15 border-red-500/85 bg-red-500/15 hover:border-red-500 hover:bg-red-500/20 dark:border-red-400/80 dark:bg-red-500/20'
+                  : issueSeverity === 'warning'
+                    ? isActive
+                      ? 'z-20 border-amber-500 bg-amber-500/25 shadow-sm ring-1 ring-amber-400/70'
+                      : 'z-15 border-amber-500/85 bg-amber-500/15 hover:border-amber-500 hover:bg-amber-500/20 dark:border-amber-400/80 dark:bg-amber-500/20'
+                    : isActive
+                      ? 'accent-soft-bg z-20 border-rose-400/70 shadow-sm'
+                      : isLockedRange
+                        ? 'z-10 border-indigo-400/65 bg-indigo-500/[0.08] hover:border-indigo-400 dark:border-indigo-400/50 dark:bg-indigo-500/[0.12]'
+                        : 'z-10 border-slate-300/80 bg-white/80 hover:border-rose-400/60 hover:bg-white dark:border-white/15 dark:bg-slate-800/80 dark:hover:bg-slate-800'
           }`}
         >
           {/* Left Resize Handle */}
-          <div
-            onPointerDown={(e) => startBlockDrag(e, block.id, 'resize-left')}
-            title="拖动左边缘修改入句时间"
-            className="flex h-full w-2.5 shrink-0 cursor-ew-resize items-center justify-center bg-slate-900/5 transition group-hover:bg-rose-500/20 dark:bg-white/5"
-          >
-            <span className="h-5 w-0.5 rounded-full bg-slate-400/70 group-hover:bg-rose-500" />
-          </div>
+          {!isExcluded && (
+            <div
+              onPointerDown={(e) => startBlockDrag(e, block.id, 'resize-left')}
+              title="拖动左边缘修改入句时间"
+              className="flex h-full w-2.5 shrink-0 cursor-ew-resize items-center justify-center bg-slate-900/5 transition group-hover:bg-rose-500/20 dark:bg-white/5"
+            >
+              <span className="h-5 w-0.5 rounded-full bg-slate-400/70 group-hover:bg-rose-500" />
+            </div>
+          )}
 
           {/* Center Move Body */}
           <div
-            onPointerDown={(e) => startBlockDrag(e, block.id, 'move')}
+            onPointerDown={(e) => {
+              if (!isExcluded) startBlockDrag(e, block.id, 'move');
+            }}
             className={`flex min-w-0 flex-1 flex-col justify-center px-2 ${
-              isDraggingThis && dragState?.mode === 'move'
-                ? 'cursor-grabbing'
-                : 'cursor-grab'
+              isExcluded
+                ? 'cursor-pointer pl-2.5 pr-7'
+                : isDraggingThis && dragState?.mode === 'move'
+                  ? canLockAnchor
+                    ? 'cursor-grabbing pr-12'
+                    : 'cursor-grabbing pr-6'
+                  : canLockAnchor
+                    ? 'cursor-grab pr-12'
+                    : 'cursor-grab pr-6'
             }`}
           >
             <div className="flex items-center gap-1">
               <span className="truncate font-mono text-[10px] leading-tight text-slate-500 dark:text-slate-400">
                 {formatLrcTime(block.beginSec)} - {formatLrcTime(block.endSec)}
               </span>
+              {isExcluded && (
+                <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.2 text-[9px] font-bold leading-tight text-amber-700 dark:text-amber-300">
+                  已去除
+                </span>
+              )}
               {hasVisibleShiftBadge && shiftDeltaSec !== undefined && (
                 <span
                   title={`相较对轴前偏移 ${formatShiftDeltaSec(shiftDeltaSec)}`}
@@ -1586,19 +1848,94 @@ export function MultiTrackCanvas({
                 </span>
               )}
             </div>
-            <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+            <span
+              className={`truncate text-xs font-semibold ${
+                isExcluded
+                  ? 'text-slate-500 line-through dark:text-slate-400'
+                  : 'text-slate-800 dark:text-slate-100'
+              }`}
+            >
               {block.text}
             </span>
           </div>
 
-          {/* Right Resize Handle */}
+          {/* Top-right Action Icons: Anchor Lock Pin + Exclude / Restore */}
           <div
-            onPointerDown={(e) => startBlockDrag(e, block.id, 'resize-right')}
-            title="拖动右边缘修改结束时间"
-            className="flex h-full w-2.5 shrink-0 cursor-ew-resize items-center justify-center bg-slate-900/5 transition group-hover:bg-rose-500/20 dark:bg-white/5"
+            className={`absolute top-1 z-20 flex items-center gap-0.5 ${
+              isExcluded || widthPx < 52 ? 'right-1' : 'right-3'
+            }`}
           >
-            <span className="h-5 w-0.5 rounded-full bg-slate-400/70 group-hover:bg-rose-500" />
+            {canLockAnchor && !isExcluded && onToggleAnchorLock && (
+              <button
+                type="button"
+                aria-pressed={isAnchorPinBlock}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleAnchorLock(block.id);
+                }}
+                aria-label={
+                  isAnchorPinBlock
+                    ? `取消锚点锁定：${block.text}`
+                    : `锁定锚点至此句：${block.text}`
+                }
+                title={
+                  isAnchorPinBlock
+                    ? `已锁定至此句（第 1～${lockedLineNumber ?? ''} 句不改动），再次点击取消锁定`
+                    : isLockedRange
+                      ? '位于已锁定区间，点击将锁定点移至此句'
+                      : '锁定到此句（含本句及之前保持原时间戳，仅重跑后续歌词）'
+                }
+                className={`flex h-5 w-5 items-center justify-center rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                  isAnchorPinBlock
+                    ? 'bg-indigo-500/25 text-indigo-700 opacity-100 hover:bg-indigo-500/35 dark:text-indigo-200'
+                    : isLockedRange
+                      ? 'bg-indigo-500/10 text-indigo-500 opacity-85 hover:bg-indigo-500/20 hover:opacity-100 dark:text-indigo-300'
+                      : 'bg-slate-900/5 text-slate-500 opacity-0 hover:bg-indigo-500/20 hover:text-indigo-600 focus-visible:opacity-100 group-hover:opacity-85 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-indigo-500/25 dark:hover:text-indigo-300'
+                }`}
+              >
+                <Pin className="h-3 w-3" />
+              </button>
+            )}
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleExcluded(block.id);
+              }}
+              aria-label={isExcluded ? `还原歌词条：${block.text}` : `去除歌词条：${block.text}`}
+              title={
+                isExcluded
+                  ? `还原该歌词条（${block.excludedReason || '重新参与自动对轴、保存与导出'}）`
+                  : '去除该歌词条（不参与自动对轴、保存与导出）'
+              }
+              className={`flex h-5 w-5 items-center justify-center rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                isExcluded
+                  ? 'bg-emerald-500/20 text-emerald-700 hover:bg-emerald-500/30 dark:text-emerald-300'
+                  : 'bg-slate-900/5 text-slate-500 opacity-70 hover:bg-rose-500/20 hover:text-rose-600 group-hover:opacity-100 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-rose-500/25 dark:hover:text-rose-300'
+              }`}
+            >
+              {isExcluded ? (
+                <RotateCcw className="h-3 w-3" />
+              ) : (
+                <X className="h-3 w-3" />
+              )}
+            </button>
           </div>
+
+          {/* Right Resize Handle */}
+          {!isExcluded && (
+            <div
+              onPointerDown={(e) => startBlockDrag(e, block.id, 'resize-right')}
+              title="拖动右边缘修改结束时间"
+              className="flex h-full w-2.5 shrink-0 cursor-ew-resize items-center justify-center bg-slate-900/5 transition group-hover:bg-rose-500/20 dark:bg-white/5"
+            >
+              <span className="h-5 w-0.5 rounded-full bg-slate-400/70 group-hover:bg-rose-500" />
+            </div>
+          )}
         </div>
       );
     });
@@ -1667,43 +2004,62 @@ export function MultiTrackCanvas({
                   : isDecodingVocals
                     ? ' · 正在提取人声包络...'
                     : ''}{' '}
-                · 支持 Ctrl + 滚轮缩放、双击色块试听
+                · 支持 Ctrl + 滚轮缩放、Ctrl + Q/E 左右移轨、双击色块试听
               </span>
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={!selectedSong || blocks.length === 0}
-            onClick={() => {
-              if (onWriteBack) {
-                onWriteBack();
-                return;
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!selectedSong || activeBlockCount === 0}
+              onClick={() => {
+                if (onWriteBack) {
+                  onWriteBack();
+                  return;
+                }
+                if (!selectedSong) return;
+                const activeBlocks = blocks.filter((b) => !b.excluded);
+                if (activeBlocks.length === 0) return;
+                const standardLrc = serializeLrc(
+                  activeBlocks.map((b) => ({
+                    timeSec: Math.max(0, safeFinite(b.beginSec, 0)),
+                    text: b.text,
+                  })),
+                );
+                updateSongLyrics(selectedSong.id, standardLrc);
+                showToast(
+                  'success',
+                  `已将 ${activeBlocks.length} 句校准时间轴写回《${selectedSong.title}》并同步全局播放器`,
+                );
+              }}
+              aria-label="保存当前可编辑轨道歌词并写回曲库"
+              title={
+                hasAligned
+                  ? '保存当前“对轴后”歌词并写回曲库与播放器'
+                  : '保存当前“对轴前”原歌词并写回曲库与播放器'
               }
-              if (!selectedSong || blocks.length === 0) return;
-              const standardLrc = serializeLrc(
-                blocks.map((b) => ({
-                  timeSec: Math.max(0, safeFinite(b.beginSec, 0)),
-                  text: b.text,
-                })),
-              );
-              updateSongLyrics(selectedSong.id, standardLrc);
-              showToast(
-                'success',
-                `已将 ${blocks.length} 句校准时间轴写回《${selectedSong.title}》并同步全局播放器`,
-              );
-            }}
-            aria-label="保存当前可编辑轨道歌词并写回曲库"
-            title={
-              hasAligned
-                ? '保存当前“对轴后”歌词并写回曲库与播放器'
-                : '保存当前“对轴前”原歌词并写回曲库与播放器'
-            }
-            className="accent-btn inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold text-white shadow transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>保存当前歌词</span>
-          </button>
+              className="accent-btn inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold text-white shadow transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>保存当前歌词</span>
+            </button>
+            <button
+              type="button"
+              disabled={!selectedSong || activeBlockCount === 0}
+              onClick={handleExportCurrentLyrics}
+              aria-label="导出当前可编辑轨道歌词为 LRC 文件"
+              title={
+                hasAligned
+                  ? '导出当前“对轴后”歌词为标准 .lrc 文件'
+                  : '导出当前“对轴前”原歌词为标准 .lrc 文件'
+              }
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/75 px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/15 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/15"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>导出当前歌词</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1970,15 +2326,28 @@ export function MultiTrackCanvas({
                         aria-label={`对轴前参考句：${block.text}，开始时间 ${formatLrcTime(block.beginSec)}，点击跳转试听`}
                         title={`[对轴前参考 · 只读] ${formatLrcTime(block.beginSec)} - ${formatLrcTime(block.endSec)} · ${block.text}（点击或双击跳转试听）`}
                         className={`absolute bottom-2.5 top-2.5 flex cursor-pointer flex-col justify-center overflow-hidden rounded-xl border border-dashed px-2.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                          isActiveBefore
-                            ? 'z-20 border-indigo-400/80 bg-indigo-500/15 text-indigo-900 dark:border-indigo-400/70 dark:bg-indigo-500/20 dark:text-indigo-100'
-                            : 'z-10 border-slate-400/60 bg-slate-200/45 text-slate-600 hover:border-indigo-400/70 hover:bg-indigo-500/10 dark:border-white/20 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:border-indigo-400/60'
+                          block.excluded
+                            ? 'z-10 border-slate-400/45 bg-slate-200/30 text-slate-500 opacity-55 dark:border-white/15 dark:bg-white/[0.03] dark:text-slate-400'
+                            : isActiveBefore
+                              ? 'z-20 border-indigo-400/80 bg-indigo-500/15 text-indigo-900 dark:border-indigo-400/70 dark:bg-indigo-500/20 dark:text-indigo-100'
+                              : 'z-10 border-slate-400/60 bg-slate-200/45 text-slate-600 hover:border-indigo-400/70 hover:bg-indigo-500/10 dark:border-white/20 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:border-indigo-400/60'
                         }`}
                       >
-                        <span className="truncate font-mono text-[10px] leading-tight opacity-75">
-                          {formatLrcTime(block.beginSec)} - {formatLrcTime(block.endSec)}
-                        </span>
-                        <span className="truncate text-xs font-medium">
+                        <div className="flex items-center gap-1">
+                          <span className="truncate font-mono text-[10px] leading-tight opacity-75">
+                            {formatLrcTime(block.beginSec)} - {formatLrcTime(block.endSec)}
+                          </span>
+                          {block.excluded && (
+                            <span className="shrink-0 rounded bg-amber-500/20 px-1 text-[9px] font-bold text-amber-700 dark:text-amber-300">
+                              已去除
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`truncate text-xs font-medium ${
+                            block.excluded ? 'line-through' : ''
+                          }`}
+                        >
                           {block.text}
                         </span>
                       </div>

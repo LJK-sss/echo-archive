@@ -82,6 +82,7 @@ class JobManager:
         strip_bilingual: bool = True,
         input_mode: str = "txt",
         align_strategy: str = "tifa_global",
+        refine_from_line: Optional[int] = None,
     ) -> AlignJob:
         job_id = uuid.uuid4().hex[:12]
         job = AlignJob(jobId=job_id)
@@ -100,6 +101,7 @@ class JobManager:
             strip_bilingual,
             input_mode,
             align_strategy,
+            refine_from_line,
         )
         return job
 
@@ -183,6 +185,7 @@ class JobManager:
         strip_bilingual: bool = True,
         input_mode: str = "txt",
         align_strategy: str = "tifa_global",
+        refine_from_line: Optional[int] = None,
     ) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
@@ -224,6 +227,7 @@ class JobManager:
                 strip_bilingual=strip_bilingual,
                 input_mode=input_mode,
                 align_strategy=align_strategy,
+                refine_from_line=refine_from_line,
                 config=self.config,
                 progress_callback=on_progress,
                 cancel_token=cancel_token,
