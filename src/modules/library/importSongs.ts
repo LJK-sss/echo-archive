@@ -85,7 +85,7 @@ export async function importSongs(files: File[], existing: Song[]) {
       artist,
       album,
       year,
-      ...detectLanguage(tags.language, lrcRaw || tags.lyrics, title),
+      ...detectLanguage(tags.language, lrcRaw || tags.lyrics),
       moods: [],
       durationSec,
       coverGradient: 'from-indigo-500 to-slate-800',

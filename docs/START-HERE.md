@@ -108,3 +108,10 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - 把 `vite.config.ts` 里的 `/api/mood`、`/api/organize`、`/api/dj` 中间件抽到 `src/server/moodApi.ts`（`createMoodHandler`），行为保持不变，新增每客户端 40 次/分钟、全局 100 次/分钟、滚动 24 小时 300 次的付费调用上限（`MOOD_RATE_LIMIT`、`MOOD_GLOBAL_RATE_LIMIT`、`MOOD_DAILY_LIMIT` 可调），超限返回 429 + `Retry-After`；只统计真正发往上游的请求。新增 `src/tests/unit/moodApi.test.ts` 10 条。
 - 检查结论写入 `docs/安全与运维检查.md`：前端与构建产物无密钥；A 的对轴后端存在上传无大小上限、歌词无长度上限、任务/文件无清理周期、无鉴权、CORS 通配等缺口，属 A 的范围且本机无法运行验证，**仅记录未修改，等用户决定**。
 - 实测：typecheck、ESLint、moodApi 单测 10 条通过；5180 dev 上 GET /api/mood 返回 `{"model":"qwen-flash","host":"dashscope.aliyuncs.com"}`，无同源头的 POST 返回 403。
+
+## 2026-12-17 第五轮：NEXT 3.1 第一步——纯音乐与语种可信度
+
+- 规则调整（`src/utils/language.ts`）：缺少歌词时不再用歌名假名/谚文猜语种；统计前剔除「嗯/啊/哈」等语气词；补全文件语种标签别名（中文/英文/日文/韩文）并导出 `knownLanguage`；新增 `resolveLanguageSuggestion`：没有有效歌词且没有文件语种标签时，模型给的语种（包括“纯音乐”）一律不采信、留空待补充。`src/services/organize.ts` 接入该规则，并把整理面板「文件记录」里的语种规范化，修好“文件与模型一致才批量采纳”对语种不生效的问题。
+- 新增 `scripts/eval-language.ts`（`npm run eval:language`），只读 `../测试素材/音乐导入/3-随机200首`，不写文件不联网。实测：旧规则作答 171、一致 162、误判 9、弃答 29；新规则作答 162、一致 162、误判 0、弃答 38。9 个误判全部是 36 首清单纯音乐（8 首无 LRC 按标题猜、1 首 LRC 只有语气词）；非纯音乐 164 首不变。结果与限制见 `docs/纯音乐与语种可信度评估.md`。
+- 回归：typecheck、ESLint、56 条 Vitest（新增 moodApi 10 条、language 2 条）、Chrome Playwright 21 条全部通过。
+- 未做（3.1 其余部分）：语种与「有无人声」拆成两维（需改数据模型/筛选/迁移，属产品取舍）；曲风/场景/心情分别归一化并保留原值与来源；翻唱/现场/伴奏/翻译 LRC 核验；无词人声固定样例（现有 200 首素材没有该标注）。

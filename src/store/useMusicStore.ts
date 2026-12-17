@@ -569,7 +569,7 @@ export const useMusicStore = create<MusicStore>()(
               ? {
                   ...song,
                   ...(song.language === '待补充' || song.languageInferred
-                    ? detectLanguage('', newLrcRaw, song.title)
+                    ? detectLanguage('', newLrcRaw)
                     : {}),
                   lrcRaw: newLrcRaw,
                   lyricsStatus: 'reviewed' as const,
@@ -943,11 +943,7 @@ export async function restoreArchivedAudio() {
         return {
           ...original,
           ...(original.language === '待补充'
-            ? detectLanguage(
-                tags.language,
-                original.lrcRaw || tags.lyrics,
-                original.title,
-              )
+            ? detectLanguage(tags.language, original.lrcRaw || tags.lyrics)
             : {}),
           artist:
             original.artist === '未知歌手' && tags.artist ? tags.artist : original.artist,

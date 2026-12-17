@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import { useMusicStore } from '../store/useMusicStore';
 import { moods } from '../modules/library/metadata';
 import { genresOf } from '../modules/library/catalog';
+import { knownLanguage, resolveLanguageSuggestion } from '../utils/language';
 import type { Song } from '../types/music';
 import { inspectSong } from './mood';
 import { rankMoods, topTags } from '../utils/mood';
@@ -159,14 +160,17 @@ async function analyze(song: Song, fields: Key[]) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error();
   const result = sanitize(data, fields);
   if (Object.keys(data).length && !Object.keys(result).length) throw Error();
-  if (!clean.trim() && result.language !== '纯音乐' && !e.language)
-    delete result.language;
+  if (result.language) {
+    const language = resolveLanguageSuggestion(result.language, clean, e.language);
+    if (language) result.language = language;
+    else delete result.language;
+  }
   const file: Patch = {
     artist: e.artist,
     album: e.album,
     year: e.year,
     genres: genresOf(e.rawGenres),
-    language: e.language,
+    language: knownLanguage(e.language),
   };
   return {
     result,
