@@ -61,6 +61,8 @@ export function moodDivergence(song: Song) {
   return diff / union.size;
 }
 
+export type AskReason = 'divergence' | 'first' | 'sample' | 'none';
+
 export function askEligible(
   song: Song,
   snoozed: Record<string, number> | undefined,
@@ -68,9 +70,7 @@ export function askEligible(
 ) {
   return (
     (snoozed?.[song.id] ?? 0) <= now &&
-    (song.moodOrigin === 'batch' ||
-      (!song.moodOrigin &&
-        (song.autoMoods || (!song.moods.length && song.autoMoods !== false))))
+    (song.moodOrigin === 'batch' || (!song.moodOrigin && song.autoMoods !== false))
   );
 }
 
@@ -80,13 +80,15 @@ export function askReason(
   now: number,
   snoozed?: Record<string, number>,
   rng: () => number = Math.random,
-): 'divergence' | 'sample' | 'none' {
+): AskReason {
   if (!askEligible(song, snoozed, now)) return 'none';
   const genre = primaryGenre(song);
   const recent = (stats?.recent ?? []).filter((r) => now - r.at < ASK_DIVERSITY_WINDOW);
   if (recent.some((r) => r.artist === song.artist || (genre && r.genre === genre)))
     return 'none';
   if (moodDivergence(song) >= ASK_DIVERGENCE_THRESHOLD) return 'divergence';
+  // 还没有被问过时先问一次，让用户知道有这个功能；之后才按抽样概率出现。
+  if ((stats?.shown ?? 0) === 0) return 'first';
   return rng() < ASK_SAMPLE_RATE ? 'sample' : 'none';
 }
 

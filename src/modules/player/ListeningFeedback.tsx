@@ -5,6 +5,7 @@ import {
   askEligible,
   askReason,
   recordAsk,
+  type AskReason,
   type AskStats,
 } from '../../services/feedbackBudget';
 import { useMusicStore } from '../../store/useMusicStore';
@@ -32,7 +33,7 @@ export function ListeningFeedback({
   audio: RefObject<HTMLAudioElement | null>;
 }) {
   const [id, show] = useState('');
-  const [reason, setReason] = useState<'divergence' | 'sample'>('sample');
+  const [reason, setReason] = useState<AskReason>('sample');
   const [chosen, pick] = useState<string[]>([]);
   const [draft, input] = useState('');
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -217,7 +218,9 @@ export function ListeningFeedback({
       <p className="text-xs opacity-70">
         {reason === 'divergence'
           ? '基础建议与个性化建议不一致，所以优先问你'
-          : '随机抽样：只问少量歌曲，不会逐首追问'}
+          : reason === 'first'
+            ? '第一次听完整首，先问你一次；之后只在分歧大或少量抽样时出现'
+            : '随机抽样：只问少量歌曲，不会逐首追问'}
       </p>
       <div className="flex flex-wrap gap-2">
         {moods.map((t) => (

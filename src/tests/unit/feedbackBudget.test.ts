@@ -79,8 +79,10 @@ it('优先问分歧大的歌，低分歧只做少量随机抽样', () => {
       evidence: [],
     },
   });
-  expect(askReason(steady, EMPTY_ASK_STATS, 1000, {}, () => 0.1)).toBe('sample');
-  expect(askReason(steady, EMPTY_ASK_STATS, 1000, {}, () => 0.9)).toBe('none');
+  expect(askReason(steady, EMPTY_ASK_STATS, 1000, {}, () => 0.1)).toBe('first');
+  const asked = { ...EMPTY_ASK_STATS, shown: 1 };
+  expect(askReason(steady, asked, 1000, {}, () => 0.1)).toBe('sample');
+  expect(askReason(steady, asked, 1000, {}, () => 0.9)).toBe('none');
 });
 
 it('最近 12 小时问过的歌手或曲风先跳过，过期后恢复', () => {
@@ -121,6 +123,7 @@ it('最近 12 小时问过的歌手或曲风先跳过，过期后恢复', () => 
 
 it('已人工标注或 7 天内问过的歌不再问，批量采纳仍可问', () => {
   const now = 5000;
+  const asked = { ...EMPTY_ASK_STATS, shown: 1 };
   const target = song({
     id: 'd',
     moods: ['轻快'],
@@ -128,18 +131,19 @@ it('已人工标注或 7 天内问过的歌不再问，批量采纳仍可问', (
     moodOrigin: 'listen',
   });
   expect(askReason(target, EMPTY_ASK_STATS, now, {})).toBe('none');
+  expect(askReason({ ...target, moodOrigin: 'batch' }, asked, now, {}, () => 0.1)).toBe(
+    'sample',
+  );
   expect(
-    askReason({ ...target, moodOrigin: 'batch' }, EMPTY_ASK_STATS, now, {}, () => 0.1),
-  ).toBe('sample');
-  expect(
-    askReason(
-      { ...target, moodOrigin: 'batch' },
-      EMPTY_ASK_STATS,
-      now,
-      { d: now + 1 },
-      () => 0.1,
-    ),
+    askReason({ ...target, moodOrigin: 'batch' }, asked, now, { d: now + 1 }, () => 0.1),
   ).toBe('none');
+  // 演示曲目自带的心情标签还没有被本人确认，也应进入提问范围
+  const demo = song({ id: 'e', moods: ['治愈', '怀旧'], autoMoods: undefined });
+  expect(askReason(demo, EMPTY_ASK_STATS, now, {}, () => 0.9)).toBe('first');
+  expect(askReason(demo, asked, now, {}, () => 0.9)).toBe('none');
+  expect(askReason({ ...demo, autoMoods: false }, asked, now, {}, () => 0.9)).toBe(
+    'none',
+  );
 });
 
 it('只累计计数，最近询问只保留两条且不含歌词', () => {

@@ -152,6 +152,24 @@ test('跳过、关闭提醒只记次数，保存后可撤销恢复', async ({ pa
     askStats: { shown: 3, dismissed: 1 },
   });
 });
+test('演示曲目听完也会首次弹出听后卡片', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('main li');
+  await page.evaluate(() => {
+    const el = document.querySelector('audio')!;
+    Object.defineProperties(el, {
+      duration: { value: 100, configurable: true },
+      played: {
+        value: { length: 1, start: () => 0, end: () => 81 },
+        configurable: true,
+      },
+    });
+    el.dispatchEvent(new Event('timeupdate'));
+  });
+  const card = page.getByLabel('听后标注');
+  await expect(card).toBeVisible();
+  await expect(card.getByText('第一次听完整首')).toBeVisible();
+});
 test('联网核对须主动启用，展示版本来源和冲突', async ({ page }) => {
   let sent = 0;
   await page.route('**/api/organize', (route) => {

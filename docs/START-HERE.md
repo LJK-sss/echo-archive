@@ -15,13 +15,13 @@
 
 工作区根目录下 echo-archive 才是 Git 根目录。先执行以下只读检查。
 
-~~~powershell
+```powershell
 git status -sb
 git remote -v
 git log --graph --oneline --decorate -10
 git diff --stat
 git diff --cached --stat
-~~~
+```
 
 **当前工作分支为 `integration/review-alignment`**（2026-12-16 晚恢复网络后按 NEXT 第 1 步重建，基于真实 `origin/main` 38aa340，已解除 upstream 追踪防止误推到 main）。旧分支 `integration/local-align-feedback` 与 `snapshot/main-b6fb207` 仅作保留，不再使用。
 
@@ -33,38 +33,38 @@ git diff --cached --stat
 
 Windows PowerShell。若在课程根目录，先 Set-Location echo-archive。已有依赖可直接用，缺失时 npm.cmd ci。当前环境使用 Node 24。固定同一浏览器、同一地址和端口，已有服务先检查，避免多开。
 
-~~~powershell
+```powershell
 npm.cmd run dev -- --host 127.0.0.1 --port 5180 --strictPort
-~~~
+```
 
 访问 http://127.0.0.1:5180/ 。首次启动请保留进程。localhost、5173、线上域名、隐身窗口是分开的存储。不要让用户清站点数据排错。脚本测试必须独立上下文，禁止用个人浏览器测试删除或迁移。
 
-~~~powershell
+```powershell
 npm.cmd run lint
 npm.cmd run typecheck
 npm.cmd run test
 npm.cmd run build -- --outDir dist/merged-preview
 npm.cmd run format:check
 npx.cmd playwright test --reporter=line --workers=2
-~~~
+```
 
 仓库 playwright.config.ts 默认自启 5173，使用 Playwright Chromium。可用本机 Chrome 和已启动的 5180 做独立测试，本机 dist/preview.config.ts 是未跟踪的辅助文件，可能被普通 build 清掉。若存在可执行 npx.cmd playwright test --config dist/preview.config.ts --reporter=line --workers=2。性能、听后测试动态导入 Vite 源模块，需要 dev 服务。不要把格式检查失败误报为通过，也不要整仓重排 A 的文件。
 
 ## 模块和数据约定
 
-| 路径 | 约定与排查入口 |
-|---|---|
-| src/main.tsx、App.tsx | 等持久化恢复再恢复音频，启动本地分析，按 activeTab 渲染。对轴页 align-lab |
-| src/store/useMusicStore.ts、types/music.ts | 曲目、队列、歌单、当前播放、复核、歌词共享。改 songs 后确保 currentSong 按 ID 同步。播放单曲不改队列 |
-| src/services/archiveStorage.ts | echo-library-v1 的 data 存索引与增量记录。旧 localStorage 首次迁移后留旧快照，旧值不会持续同步。勿用旧快照直接覆盖新数据 |
-| src/utils/archivedAudio.ts、audioTags.ts | echo-archive-audio 的 tracks 存音频、封面、tags:1 和 features:1 缓存。文件导入生成唯一 ID，刷新重新创建 blob URL。移除只清网页副本和关联，不删电脑源文件 |
-| src/modules/library | LibraryView、WindowList、LibraryDrawer、TrackDetails、CoverPicker、importSongs、MoodReview、Organizer。超过 80 行用窗口渲染，CSS 行高和 TS 保持同步。全选和批量以筛选全集为准 |
-| src/modules/player、lyrics | GlobalPlayer 是全局主播放时钟，系统媒体暂停与图标同步。试听和人声预览须协调主播放。歌词保存留在弹窗、保留光标、有成功与失败反馈，可补导 LRC 和导出 |
-| src/modules/align-lab | AlignLabPanel 管状态，AiAlignControlPanel 管参数，alignApi 管接口和取消，alignEngine 管轨道转换，MultiTrackCanvas 拖拽试听，LrcPreviewPanel 预览。handleWriteBack → updateSongLyrics → lrcRaw。不要只写 alignedLrcRaw |
-| src/services/mood.ts、audio.worker.ts、utils/mood.ts | 音频解码串行，特征计算用 Worker，按歌曲缓存。歌词变化重新评分。BPM、能量和过零率均为粗略特征，不承担专业流派或人声识别 |
-| services/organize.ts、learning.ts、utils/recording.ts（均在 src 下） | 批量任务、弱监督对照、逻辑回归、目录匹配。暂停会等在途任务结束。新批次会丢掉上批可撤销记录，先导出 |
-| modules/player/ListeningFeedback.tsx、modules/stats/LearningReport.tsx | 真实播放区间达 80% 提醒。每标签页会话最多 3 次，间隔 5 分钟，同曲冷却 7 天。45 秒后收起。跳过无负反馈。统计页可分别关闭提醒和学习 |
-| utils/retrieve.ts、aiMatcher.ts、modules/ai-dj | 输入意图、硬筛选、稀疏特征重叠与相似度、最多 10 个候选。线上模型只排序并解释候选。没有向量数据库和通用语义嵌入。固定推荐词已删除 |
+| 路径                                                                   | 约定与排查入口                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| src/main.tsx、App.tsx                                                  | 等持久化恢复再恢复音频，启动本地分析，按 activeTab 渲染。对轴页 align-lab                                                                                                                                             |
+| src/store/useMusicStore.ts、types/music.ts                             | 曲目、队列、歌单、当前播放、复核、歌词共享。改 songs 后确保 currentSong 按 ID 同步。播放单曲不改队列                                                                                                                  |
+| src/services/archiveStorage.ts                                         | echo-library-v1 的 data 存索引与增量记录。旧 localStorage 首次迁移后留旧快照，旧值不会持续同步。勿用旧快照直接覆盖新数据                                                                                              |
+| src/utils/archivedAudio.ts、audioTags.ts                               | echo-archive-audio 的 tracks 存音频、封面、tags:1 和 features:1 缓存。文件导入生成唯一 ID，刷新重新创建 blob URL。移除只清网页副本和关联，不删电脑源文件                                                              |
+| src/modules/library                                                    | LibraryView、WindowList、LibraryDrawer、TrackDetails、CoverPicker、importSongs、MoodReview、Organizer。超过 80 行用窗口渲染，CSS 行高和 TS 保持同步。全选和批量以筛选全集为准                                         |
+| src/modules/player、lyrics                                             | GlobalPlayer 是全局主播放时钟，系统媒体暂停与图标同步。试听和人声预览须协调主播放。歌词保存留在弹窗、保留光标、有成功与失败反馈，可补导 LRC 和导出                                                                    |
+| src/modules/align-lab                                                  | AlignLabPanel 管状态，AiAlignControlPanel 管参数，alignApi 管接口和取消，alignEngine 管轨道转换，MultiTrackCanvas 拖拽试听，LrcPreviewPanel 预览。handleWriteBack → updateSongLyrics → lrcRaw。不要只写 alignedLrcRaw |
+| src/services/mood.ts、audio.worker.ts、utils/mood.ts                   | 音频解码串行，特征计算用 Worker，按歌曲缓存。歌词变化重新评分。BPM、能量和过零率均为粗略特征，不承担专业流派或人声识别                                                                                                |
+| services/organize.ts、learning.ts、utils/recording.ts（均在 src 下）   | 批量任务、弱监督对照、逻辑回归、目录匹配。暂停会等在途任务结束。新批次会丢掉上批可撤销记录，先导出                                                                                                                    |
+| modules/player/ListeningFeedback.tsx、modules/stats/LearningReport.tsx | 真实播放区间达 80% 提醒。每标签页会话最多 3 次，间隔 5 分钟，同曲冷却 7 天。45 秒后收起。跳过无负反馈。统计页可分别关闭提醒和学习                                                                                     |
+| utils/retrieve.ts、aiMatcher.ts、modules/ai-dj                         | 输入意图、硬筛选、稀疏特征重叠与相似度、最多 10 个候选。线上模型只排序并解释候选。没有向量数据库和通用语义嵌入。固定推荐词已删除                                                                                      |
 
 ## 对轴和云端是两套独立服务
 
@@ -77,7 +77,6 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 ## 用户长期约定
 
 默认中文，先给简洁结论。用户学 AI 产品经理，希望知道选择原因、成本、可验证指标。全局规范继续维护 AGENTS.md。主题克制、图标优先、提供中文可访问名称、焦点、按下、进度和反馈。整行点播，入队独立，操作区勿触发行播放。标题与选项、分组与当前行区分明显。保留手动标签、自定义语种/心情、封面、歌单、固定复核入口。原型已有改词，不要把它写成从零首创。开工先看未提交状态，禁止 reset --hard、清理用户文件、覆盖 A 代码、删除个人数据库。每轮只提交相关文件，资料分类放在课程根目录，真实音乐和个人实验结果不入 Git。
-
 
 ## 2026-12-16 本地集成验证
 
@@ -145,3 +144,4 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - `src/services/learning.ts` 的 `useLearning` 增加 `askStats`。`ListeningFeedback.tsx`：卡片写明为何提问；× 改为「跳过」；45 秒未操作按跳过计；保存后区分确认（与原建议一致）/修改，并显示 10 秒「撤销」（恢复歌曲标签、学习样本、提问计数）；「不再提醒」记关闭。
 - `LearningReport.tsx` 新增「听后提问」计数与样本不足提示（<5 次只展示计数不下结论）、「最近变化」最近 3 条反馈与总样本量；新增「清空提问统计」，重置学习同时清空。
 - 单测 `feedbackBudget.test.ts` 5 条；e2e `listening.spec.ts` 改为分歧样例并新增跳过/撤销/关闭提醒用例（22 条）。回归：typecheck、ESLint、71 条 Vitest、22 条 Playwright（串行）、构建（dist/merged-preview）通过。未推送、未部署。详见 [反馈成本控制](反馈成本控制.md)。
+- 用户实测反馈：演示曲目听完没有弹卡片。原因是演示曲自带心情标签、`moodOrigin` 为空但 `moods` 非空，被旧的候选条件排除。已改为「只要标签还没被本人确认过就可问」（含演示曲目、自动分析、批量采纳），并加「还没被问过时第一首必定问一次」；侧边栏「自动对轴」旁的「选做」徽标已删除。新增 e2e「演示曲目听完也会首次弹出听后卡片」，回归 23 条 Playwright 通过。
