@@ -1,19 +1,39 @@
 import type { Song } from '../../types/music';
-import { formatLrcTime } from '../../utils/lrc';
 import type {
-  AlignInputMode,
-  AlignLanguage,
-  AlignResultLine,
   ParsedSourceLine,
   TimelineBlock,
 } from './types';
 
-export const RMS_STEP_SEC = 0.025;
+export {
+  RMS_STEP_SEC,
+  SNAP_THRESHOLD_SEC,
+  normalizeRmsContrast,
+  buildFallbackRms,
+  extractRmsFromAudioBuffer,
+  detectEnergyValleys,
+  findBestSnapTime,
+  resolveCssVarColor,
+} from './engine/audioRms';
+
+export {
+  countLrcTimestampLines,
+  hasLrcTimestamps,
+  stripLrcTimestamps,
+  buildAlignLyricsFromBlocks,
+  sanitizeLyricsForAlign,
+  inferAlignLanguageFromSong,
+  buildTimelineBlocksFromAlignResult,
+  describeAlignIssue,
+  getBlockIssueSeverity,
+  computeBeforeAfterDeltaMap,
+  formatShiftDeltaSec,
+} from './engine/alignResultUtils';
+export type { AlignIssueDescriptor } from './engine/alignResultUtils';
+
 export const MIN_PX_PER_SEC = 50;
 export const MAX_PX_PER_SEC = 240;
 export const DEFAULT_PX_PER_SEC = 100;
 export const MIN_BLOCK_DURATION = 0.25;
-export const SNAP_THRESHOLD_SEC = 0.05;
 
 const LRC_LINE_REGEX = /^\[(\d{1,3}):(\d{1,2})(?:\.(\d{1,3}))?\](.*)$/;
 const EXTRA_LEADING_LRC_TIMESTAMPS_REGEX = /^(?:\[\d{1,3}:\d{1,2}(?:\.\d{1,3})?\])+\s*/;
@@ -479,148 +499,6 @@ export function buildTimelineBlocks(
   return blocks;
 }
 
-export function normalizeRmsContrast(rawRms: Float32Array): Float32Array {
-  const len = rawRms.length;
-  const out = new Float32Array(len);
-  if (len === 0) return out;
-
-  const sorted = Array.from(rawRms).sort((a, b) => a - b);
-  const floor = sorted[Math.min(len - 1, Math.floor(len * 0.1))] ?? 0;
-  const peak = sorted[len - 1] ?? 0;
-  const denom = Math.max(1e-6, peak - floor);
-
-  for (let i = 0; i < len; i += 1) {
-    const ratio = Math.max(0, (rawRms[i] - floor) / denom);
-    const stretched = Math.pow(ratio, 1.8);
-    out[i] = safeClamp(0.04 + stretched * 0.96, 0.04, 1);
-  }
-  return out;
-}
-
-export function buildFallbackRms(seed: string, durationSec: number): Float32Array {
-  const safeDur = Math.max(12, safeFinite(durationSec, 30));
-  const frameCount = Math.max(80, Math.ceil(safeDur / RMS_STEP_SEC));
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const raw = new Float32Array(frameCount);
-  for (let i = 0; i < frameCount; i += 1) {
-    const t = i * RMS_STEP_SEC;
-    const envelope = 0.35 + 0.65 * Math.sin((i / frameCount) * Math.PI);
-    const phrase = Math.max(0, Math.sin(t * 0.95 + (hash % 11)) * 0.5 + 0.5);
-    const micro = Math.abs(Math.sin(t * 6.4 + (hash % 23)));
-    raw[i] = envelope * (0.62 * phrase + 0.38 * micro);
-  }
-  return normalizeRmsContrast(raw);
-}
-
-export function extractRmsFromAudioBuffer(
-  audioBuffer: AudioBuffer,
-): { rmsFrames: Float32Array; durationSec: number } {
-  const duration = safeFinite(audioBuffer.duration, 0);
-  if (duration <= 0 || audioBuffer.length === 0) {
-    throw new Error('Empty audio');
-  }
-
-  const channelCount = Math.max(1, audioBuffer.numberOfChannels);
-  const channels: Float32Array[] = [];
-  for (let c = 0; c < channelCount; c += 1) {
-    channels.push(audioBuffer.getChannelData(c));
-  }
-
-  const samplesPerFrame = Math.max(
-    1,
-    Math.floor(audioBuffer.sampleRate * RMS_STEP_SEC),
-  );
-  const frameCount = Math.max(1, Math.ceil(duration / RMS_STEP_SEC));
-  const rawRms = new Float32Array(frameCount);
-  const totalSamples = audioBuffer.length;
-  const stride = Math.max(1, Math.floor(samplesPerFrame / 32));
-
-  for (let f = 0; f < frameCount; f += 1) {
-    const start = f * samplesPerFrame;
-    const end = Math.min(totalSamples, start + samplesPerFrame);
-    let sumSq = 0;
-    let count = 0;
-    for (let s = start; s < end; s += stride) {
-      let mixed = 0;
-      for (let c = 0; c < channelCount; c += 1) {
-        mixed += channels[c][s] ?? 0;
-      }
-      mixed /= channelCount;
-      sumSq += mixed * mixed;
-      count += 1;
-    }
-    rawRms[f] = count > 0 ? Math.sqrt(sumSq / count) : 0;
-  }
-
-  return {
-    rmsFrames: normalizeRmsContrast(rawRms),
-    durationSec: roundTwo(duration),
-  };
-}
-
-export function detectEnergyValleys(frames: Float32Array): number[] {
-  const len = frames.length;
-  if (len < 5) return [];
-  const valleys: number[] = [];
-  let lastValleySec = -1;
-
-  for (let i = 2; i < len - 2; i += 1) {
-    const smoothed =
-      (frames[i - 1] + frames[i] * 2 + frames[i + 1]) * 0.25;
-    const prevSmoothed =
-      (frames[i - 2] + frames[i - 1] * 2 + frames[i]) * 0.25;
-    const nextSmoothed =
-      (frames[i] + frames[i + 1] * 2 + frames[i + 2]) * 0.25;
-
-    if (
-      smoothed < 0.28 &&
-      smoothed <= prevSmoothed &&
-      smoothed <= nextSmoothed
-    ) {
-      const timeSec = roundTwo(i * RMS_STEP_SEC);
-      if (timeSec - lastValleySec >= 0.15) {
-        valleys.push(timeSec);
-        lastValleySec = timeSec;
-      }
-    }
-  }
-  return valleys;
-}
-
-export function resolveCssVarColor(
-  el: HTMLElement | null,
-  varName: string,
-  fallback: string,
-): string {
-  if (!el || typeof window === 'undefined') return fallback;
-  const resolved = window.getComputedStyle(el).getPropertyValue(varName).trim();
-  return resolved || fallback;
-}
-
-export function findBestSnapTime(
-  targetSec: number,
-  candidates: number[],
-  minSec: number,
-  maxSec: number,
-): number | null {
-  let best: number | null = null;
-  let bestDist = SNAP_THRESHOLD_SEC;
-
-  for (let i = 0; i < candidates.length; i += 1) {
-    const cand = candidates[i];
-    if (cand < minSec || cand > maxSec) continue;
-    const dist = Math.abs(cand - targetSec);
-    if (dist <= bestDist) {
-      bestDist = dist;
-      best = cand;
-    }
-  }
-  return best !== null ? roundTwo(best) : null;
-}
 
 export function findActiveBlockIndex(
   blocks: TimelineBlock[],
@@ -835,299 +713,3 @@ export async function prepareImportedAlignBatch(
   };
 }
 
-const INLINE_LRC_TIMESTAMP_REGEX = /\[(\d{1,3}):(\d{2}(?:\.\d{1,3})?)\]/g;
-const LRC_TIMESTAMP_TEST_REGEX = /\[(\d{1,3}):(\d{2}(?:\.\d{1,3})?)\]/;
-const EXTENDED_META_TAG_REGEX =
-  /^\[(ti|ar|al|by|offset|re|ve|length|id):.*\]$/i;
-
-export function countLrcTimestampLines(raw: string): number {
-  let count = 0;
-  for (const rawLine of raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || EXTENDED_META_TAG_REGEX.test(trimmed)) continue;
-    if (LRC_TIMESTAMP_TEST_REGEX.test(trimmed)) {
-      const textOnly = trimmed.replace(INLINE_LRC_TIMESTAMP_REGEX, '').trim();
-      if (textOnly) count += 1;
-    }
-  }
-  return count;
-}
-
-export function hasLrcTimestamps(raw: string): boolean {
-  return countLrcTimestampLines(raw) > 0;
-}
-
-export function stripLrcTimestamps(raw: string): string {
-  const result: string[] = [];
-  for (const rawLine of raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-    if (EXTENDED_META_TAG_REGEX.test(trimmed)) continue;
-    const cleaned = trimmed.replace(INLINE_LRC_TIMESTAMP_REGEX, '').trim();
-    if (!cleaned) continue;
-    result.push(cleaned);
-  }
-  return result.join('\n');
-}
-
-/**
- * Builds lyrics text for AI alignment strictly from active (non-excluded)
- * timeline blocks with zero hidden line deletion or text mutation (WYSIWYG).
- */
-export function buildAlignLyricsFromBlocks(
-  blocks: TimelineBlock[],
-  inputMode: AlignInputMode,
-): string {
-  const activeBlocks = blocks.filter((b) => !b.excluded);
-  if (activeBlocks.length === 0) return '';
-  if (inputMode === 'lrc') {
-    return activeBlocks
-      .map(
-        (b) =>
-          `[${formatLrcTime(Math.max(0, safeFinite(b.beginSec, 0)))}]${b.text.trim()}`,
-      )
-      .join('\n');
-  }
-  return activeBlocks
-    .map((b) => b.text.trim())
-    .filter(Boolean)
-    .join('\n');
-}
-
-/**
- * Sanitizes manually edited or raw lyrics before submitting to the AI alignment
- * backend: applies short 1-2 char colon prefix stripping on lyric lines while
- * preserving LRC timestamps in 'lrc' mode or stripping them in 'txt' mode.
- */
-export function sanitizeLyricsForAlign(
-  raw: string,
-  inputMode: AlignInputMode,
-): string {
-  const result: string[] = [];
-  for (const rawLine of raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-    if (EXTENDED_META_TAG_REGEX.test(trimmed)) {
-      if (inputMode === 'lrc') result.push(trimmed);
-      continue;
-    }
-
-    if (inputMode === 'lrc') {
-      const lrcMatch = LRC_LINE_REGEX.exec(trimmed);
-      if (lrcMatch) {
-        const prefixTag = trimmed.slice(0, trimmed.indexOf(']') + 1);
-        const body = lrcMatch[4].trim();
-        if (!body) continue;
-        const cleanedBody = CREDIT_KEYWORDS_REGEX.test(body)
-          ? body
-          : stripShortColonPrefix(body);
-        result.push(`${prefixTag}${cleanedBody}`);
-      } else {
-        const cleaned = CREDIT_KEYWORDS_REGEX.test(trimmed)
-          ? trimmed
-          : stripShortColonPrefix(trimmed);
-        if (cleaned) result.push(cleaned);
-      }
-    } else {
-      const noTs = trimmed.replace(INLINE_LRC_TIMESTAMP_REGEX, '').trim();
-      if (!noTs) continue;
-      const cleaned = CREDIT_KEYWORDS_REGEX.test(noTs)
-        ? noTs
-        : stripShortColonPrefix(noTs);
-      if (cleaned) result.push(cleaned);
-    }
-  }
-  return result.join('\n');
-}
-
-export function inferAlignLanguageFromSong(song: Song | null): AlignLanguage {
-  const lang = (song?.language ?? '').trim().toLowerCase();
-  if (lang.includes('日') || lang === 'ja' || lang === 'jp') return 'ja';
-  if (lang.includes('粤') || lang === 'yue' || lang.includes('cantonese')) return 'yue';
-  if (lang.includes('英') || lang === 'en' || lang.includes('混') || lang.includes('zh+en')) {
-    return 'zh+en';
-  }
-  return 'zh';
-}
-
-export function buildTimelineBlocksFromAlignResult(
-  lines: AlignResultLine[],
-  durationSec = 0,
-): TimelineBlock[] {
-  if (lines.length === 0) return [];
-  const safeDur = Math.max(0, safeFinite(durationSec, 0));
-  const sorted = [...lines].sort(
-    (a, b) => safeFinite(a.beginSec, 0) - safeFinite(b.beginSec, 0) || a.index - b.index,
-  );
-
-  const blocks: TimelineBlock[] = [];
-  for (let i = 0; i < sorted.length; i += 1) {
-    const line = sorted[i];
-    const prevEnd = i > 0 ? blocks[i - 1].endSec : 0;
-    const rawBegin = Math.max(0, safeFinite(line.beginSec, prevEnd));
-    const beginSec = roundTwo(Math.max(prevEnd, rawBegin));
-    const rawEnd = safeFinite(line.endSec, beginSec + MIN_BLOCK_DURATION);
-    let endSec = roundTwo(Math.max(beginSec + 0.05, rawEnd));
-
-    if (i < sorted.length - 1) {
-      const nextBegin = safeFinite(sorted[i + 1].beginSec, endSec);
-      if (nextBegin > beginSec + 0.05 && endSec > nextBegin) {
-        endSec = roundTwo(nextBegin);
-      }
-    } else if (safeDur > beginSec + 0.05 && endSec > safeDur) {
-      endSec = roundTwo(safeDur);
-    }
-
-    blocks.push({
-      id: `ai-line-${line.index}-${line.text.slice(0, 12)}`,
-      lineNumber: line.index + 1,
-      text: line.text,
-      beginSec,
-      endSec,
-      isCreditCandidate: false,
-      issues: Array.isArray(line.issues) ? [...line.issues] : [],
-    });
-  }
-
-  return blocks;
-}
-
-export interface AlignIssueDescriptor {
-  code: string;
-  label: string;
-  severity: 'error' | 'warning';
-  detail: string;
-}
-
-export function describeAlignIssue(issue: string): AlignIssueDescriptor {
-  switch (issue) {
-    case 'zero_start':
-      return {
-        code: issue,
-        label: '0秒行',
-        severity: 'error',
-        detail: '入句时间 <= 0.25s，疑似未对齐到实际开唱位置',
-      };
-    case 'intro_squeeze':
-      return {
-        code: issue,
-        label: '前奏挤句',
-        severity: 'warning',
-        detail: '开局多句挤压在前奏段，建议设置前奏偏移 offsetSec 后重试',
-      };
-    case 'teleport':
-      return {
-        code: issue,
-        label: '瞬移句',
-        severity: 'error',
-        detail: '单句时长 <= 0.40s，疑似漏唱、跳过或词曲存在偏差',
-      };
-    case 'long_stretch':
-      return {
-        code: issue,
-        label: '超长拉伸',
-        severity: 'warning',
-        detail: '单句时长 >= 20s，疑似尾音拖长至间奏',
-      };
-    case 'overlap':
-      return {
-        code: issue,
-        label: '时间重叠',
-        severity: 'error',
-        detail: '结束时间晚于下一句入句时间',
-      };
-    default:
-      return {
-        code: issue,
-        label: issue,
-        severity: 'warning',
-        detail: `检测到异常标记：${issue}`,
-      };
-  }
-}
-
-export function getBlockIssueSeverity(
-  issues?: string[],
-): 'none' | 'warning' | 'error' {
-  if (!issues || issues.length === 0) return 'none';
-  for (const issue of issues) {
-    if (describeAlignIssue(issue).severity === 'error') {
-      return 'error';
-    }
-  }
-  return 'warning';
-}
-
-function normalizeLyricForComparison(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]+/gu, '');
-}
-
-/**
- * Matches each "after" timeline block to its corresponding "before" block
- * (preserving occurrence order for repeated choruses) and returns
- * `after.beginSec - before.beginSec` rounded to 2 decimal places.
- */
-export function computeBeforeAfterDeltaMap(
-  beforeBlocks: TimelineBlock[],
-  afterBlocks: TimelineBlock[],
-): Map<string, number> {
-  const deltaMap = new Map<string, number>();
-  if (beforeBlocks.length === 0 || afterBlocks.length === 0) return deltaMap;
-
-  const queuesByNorm = new Map<string, number[]>();
-  beforeBlocks.forEach((block, idx) => {
-    const key = normalizeLyricForComparison(block.text);
-    if (!key) return;
-    const list = queuesByNorm.get(key);
-    if (list) {
-      list.push(idx);
-    } else {
-      queuesByNorm.set(key, [idx]);
-    }
-  });
-
-  const usedBeforeIndices = new Set<number>();
-  const unmatchedAfterIndices: number[] = [];
-
-  afterBlocks.forEach((afterBlock, afterIdx) => {
-    const key = normalizeLyricForComparison(afterBlock.text);
-    const queue = key ? queuesByNorm.get(key) : undefined;
-    if (queue && queue.length > 0) {
-      const matchedIdx = queue.shift()!;
-      usedBeforeIndices.add(matchedIdx);
-      const delta = roundTwo(
-        safeFinite(afterBlock.beginSec, 0) -
-          safeFinite(beforeBlocks[matchedIdx].beginSec, 0),
-      );
-      deltaMap.set(afterBlock.id, delta);
-    } else {
-      unmatchedAfterIndices.push(afterIdx);
-    }
-  });
-
-  // Fallback for 1-to-1 line correspondence when text was slightly normalized/edited
-  if (beforeBlocks.length === afterBlocks.length && unmatchedAfterIndices.length > 0) {
-    for (const idx of unmatchedAfterIndices) {
-      if (!usedBeforeIndices.has(idx)) {
-        usedBeforeIndices.add(idx);
-        const delta = roundTwo(
-          safeFinite(afterBlocks[idx].beginSec, 0) -
-            safeFinite(beforeBlocks[idx].beginSec, 0),
-        );
-        deltaMap.set(afterBlocks[idx].id, delta);
-      }
-    }
-  }
-
-  return deltaMap;
-}
-
-export function formatShiftDeltaSec(deltaSec: number): string {
-  const rounded = roundTwo(safeFinite(deltaSec, 0));
-  if (rounded > 0) return `+${rounded.toFixed(2)}s`;
-  if (rounded < 0) return `${rounded.toFixed(2)}s`;
-  return '0.00s';
-}

@@ -33,7 +33,6 @@ import {
   MAX_PX_PER_SEC,
   MIN_BLOCK_DURATION,
   MIN_PX_PER_SEC,
-  RMS_STEP_SEC,
   buildFallbackRms,
   computeBeforeAfterDeltaMap,
   describeAlignIssue,
@@ -48,18 +47,20 @@ import {
   safeClamp,
   safeFinite,
 } from './alignEngine';
+import {
+  LYRIC_HEIGHT,
+  RULER_HEIGHT,
+  TOTAL_TRACK_HEIGHT,
+  WAVE_HEIGHT,
+  drawVisibleTrackCanvases,
+} from './canvas/drawTracks';
+import { usePlaybackSync } from './canvas/usePlaybackSync';
 import type {
   AuditionTrackMode,
   DragState,
   LoudnessTrackData,
   TimelineBlock,
-  VisibleTimeWindow,
 } from './types';
-
-const RULER_HEIGHT = 36;
-const WAVE_HEIGHT = 92;
-const LYRIC_HEIGHT = 76;
-const TOTAL_TRACK_HEIGHT = RULER_HEIGHT + WAVE_HEIGHT + LYRIC_HEIGHT * 2;
 
 export interface MultiTrackCanvasProps {
   selectedSong: Song | null;
@@ -138,7 +139,6 @@ export function MultiTrackCanvas({
 
   const [pxPerSec, setPxPerSec] = useState<number>(DEFAULT_PX_PER_SEC);
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
-  const [followPlayhead, setFollowPlayhead] = useState<boolean>(true);
   const [showVocalOverlay, setShowVocalOverlay] = useState<boolean>(true);
   const [isDecodingVocals, setIsDecodingVocals] = useState<boolean>(false);
 
@@ -156,10 +156,6 @@ export function MultiTrackCanvas({
   }));
 
   const [viewportWidth, setViewportWidth] = useState<number>(760);
-  const [visibleWindow, setVisibleWindow] = useState<VisibleTimeWindow>({
-    startSec: 0,
-    endSec: 20,
-  });
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [snapGuideSec, setSnapGuideSec] = useState<number | null>(null);
   const [isPanning, setIsPanning] = useState<boolean>(false);
@@ -174,20 +170,13 @@ export function MultiTrackCanvas({
   const activeAudioCtxRef = useRef<AudioContext | null>(null);
   const vocalAudioCtxRef = useRef<AudioContext | null>(null);
   const drawRafRef = useRef<number | null>(null);
-  const playbackRafRef = useRef<number | null>(null);
-  const smoothScrollRafRef = useRef<number | null>(null);
-  const smoothCatchUpRef = useRef<boolean>(false);
-  const scrollLeftRef = useRef<number>(0);
-  const visibleWindowRef = useRef<VisibleTimeWindow>({ startSec: 0, endSec: 20 });
+  const drawVisibleCanvasesRef = useRef<() => void>(() => {});
   const viewportWidthRef = useRef<number>(viewportWidth);
   viewportWidthRef.current = viewportWidth;
   const pxPerSecRef = useRef<number>(pxPerSec);
   pxPerSecRef.current = pxPerSec;
   const dragStateRef = useRef<DragState | null>(dragState);
   dragStateRef.current = dragState;
-  const followPlayheadRef = useRef<boolean>(followPlayhead);
-  const isProgrammaticScrollRef = useRef<boolean>(false);
-  const lastAutoScrollTargetRef = useRef<number | null>(null);
   const isZoomingRef = useRef<boolean>(false);
   const pendingZoomScrollRef = useRef<{ anchorTimeSec: number; localX: number } | null>(
     null,
@@ -196,26 +185,6 @@ export function MultiTrackCanvas({
   const isScrubbingPlayheadRef = useRef<boolean>(false);
   const panCleanupRef = useRef<(() => void) | null>(null);
   const scrubCleanupRef = useRef<(() => void) | null>(null);
-  const playClockRef = useRef<{ baseTime: number; perfNow: number }>({
-    baseTime: 0,
-    perfNow: 0,
-  });
-  const smoothTimeRef = useRef<number>(0);
-  const prevClockSyncRef = useRef<{
-    effectiveIsPlaying: boolean;
-    seekVersion: number;
-    songId: string | null;
-    trackMode: AuditionTrackMode;
-  }>({
-    effectiveIsPlaying: false,
-    seekVersion: 0,
-    songId: null,
-    trackMode: 'original',
-  });
-
-  useEffect(() => {
-    followPlayheadRef.current = followPlayhead;
-  }, [followPlayhead]);
 
   const maxTimeBound =
     effectiveDurationSec > 0 ? effectiveDurationSec : timelineDurationSec;
@@ -227,6 +196,39 @@ export function MultiTrackCanvas({
   currentSongIdRef.current = currentSongId;
   const effectiveIsPlayingRef = useRef<boolean>(effectiveIsPlaying);
   effectiveIsPlayingRef.current = effectiveIsPlaying;
+
+  const {
+    visibleWindow,
+    followPlayhead,
+    setFollowPlayhead,
+    followPlayheadRef,
+    smoothTimeRef,
+    playClockRef,
+    smoothCatchUpRef,
+    scrollLeftRef,
+    isProgrammaticScrollRef,
+    lastAutoScrollTargetRef,
+    updatePlayheadDom,
+    syncVisibleWindowIfNeeded,
+    cancelSmoothScroll,
+    startSmoothScrollTo,
+  } = usePlaybackSync({
+    scrollContainerRef,
+    playheadRef,
+    viewportWidthRef,
+    pxPerSec,
+    pxPerSecRef,
+    maxTimeBoundRef,
+    dragStateRef,
+    isPanningRef,
+    isScrubbingPlayheadRef,
+    activeTimeSec,
+    effectiveIsPlaying,
+    effectiveSeekVersion,
+    auditionTrackMode,
+    selectedSongId: selectedSong?.id ?? null,
+    onDrawCanvases: () => drawVisibleCanvasesRef.current(),
+  });
 
   const effectiveTimelineDurationSec = useMemo(() => {
     if (!hasAligned || !beforeBlocks || beforeBlocks.length === 0) {
@@ -254,45 +256,6 @@ export function MultiTrackCanvas({
         loudnessTrack.vocalRmsFrames ?? loudnessTrack.rmsFrames,
       ),
     [loudnessTrack.vocalRmsFrames, loudnessTrack.rmsFrames],
-  );
-
-  const updatePlayheadDom = useCallback(
-    (timeSec: number, pps = pxPerSecRef.current) => {
-      const node = playheadRef.current;
-      if (!node) return;
-      const x = Math.max(0, safeFinite(timeSec, 0) * pps);
-      node.style.transform = `translate3d(${x}px, 0, 0)`;
-    },
-    [],
-  );
-
-  const syncVisibleWindowIfNeeded = useCallback(
-    (currentScrollLeft: number, force = false) => {
-      const el = scrollContainerRef.current;
-      const viewWidth = Math.max(1, el?.clientWidth || viewportWidthRef.current);
-      const pps = pxPerSecRef.current;
-      const viewStartSec = Math.max(0, currentScrollLeft / pps);
-      const viewEndSec = (currentScrollLeft + viewWidth) / pps;
-      const guardSec = Math.max(1.5, 160 / pps);
-      const cur = visibleWindowRef.current;
-
-      const needsUpdate =
-        force ||
-        viewStartSec < cur.startSec ||
-        (viewStartSec > 0 && viewStartSec < cur.startSec + guardSec) ||
-        viewEndSec > cur.endSec - guardSec;
-
-      if (!needsUpdate) return;
-
-      const overscanSec = Math.max(8, (viewWidth / pps) * 1.5);
-      const nextWindow = {
-        startSec: Math.max(0, viewStartSec - overscanSec),
-        endSec: viewEndSec + overscanSec,
-      };
-      visibleWindowRef.current = nextWindow;
-      setVisibleWindow(nextWindow);
-    },
-    [],
   );
 
   // Reset scroll & drag state when parent switches songs
@@ -515,257 +478,20 @@ export function MultiTrackCanvas({
     const accent = resolveCssVarColor(panelRef.current, '--accent', '#f43f5e');
     const isDark = theme === 'dark';
 
-    // Track 1: Time Ruler Canvas
-    const rulerCanvas = rulerCanvasRef.current;
-    if (rulerCanvas) {
-      const targetW = Math.floor(width * dpr);
-      const targetH = Math.floor(RULER_HEIGHT * dpr);
-      if (rulerCanvas.width !== targetW || rulerCanvas.height !== targetH) {
-        rulerCanvas.width = targetW;
-        rulerCanvas.height = targetH;
-      }
-      const ctx = rulerCanvas.getContext('2d');
-      if (ctx) {
-        ctx.save();
-        ctx.scale(dpr, dpr);
-        ctx.clearRect(0, 0, width, RULER_HEIGHT);
-
-        const startSec = Math.max(0, currentScrollLeft / pxPerSec);
-        const endSec = (currentScrollLeft + width) / pxPerSec;
-
-        const majorStep = pxPerSec >= 130 ? 1 : pxPerSec >= 75 ? 2 : 5;
-        const subStep = majorStep === 1 ? 0.1 : majorStep === 2 ? 0.5 : 1;
-        const firstSub = Math.floor(startSec / subStep) * subStep;
-
-        ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.textBaseline = 'top';
-
-        for (let t = firstSub; t <= endSec + subStep; t = Number((t + subStep).toFixed(2))) {
-          if (t < 0) continue;
-          const x = t * pxPerSec - currentScrollLeft;
-          if (x < -30 || x > width + 30) continue;
-
-          const isMajor =
-            Math.abs(t % majorStep) < 0.001 ||
-            Math.abs((t % majorStep) - majorStep) < 0.001;
-          const isHalf = !isMajor && Math.abs((t * 2) % 1) < 0.01;
-
-          ctx.strokeStyle = isMajor
-            ? isDark
-              ? 'rgba(241, 245, 249, 0.45)'
-              : 'rgba(15, 23, 42, 0.4)'
-            : isHalf
-              ? isDark
-                ? 'rgba(241, 245, 249, 0.24)'
-                : 'rgba(15, 23, 42, 0.22)'
-              : isDark
-                ? 'rgba(241, 245, 249, 0.12)'
-                : 'rgba(15, 23, 42, 0.12)';
-
-          const tickTop = isMajor ? 16 : isHalf ? 23 : 28;
-          const crispX = dpr > 1 ? Math.round(x * dpr) / dpr : Math.round(x) + 0.5;
-          ctx.beginPath();
-          ctx.moveTo(crispX, tickTop);
-          ctx.lineTo(crispX, RULER_HEIGHT);
-          ctx.lineWidth = 1;
-          ctx.stroke();
-
-          if (isMajor) {
-            ctx.fillStyle = isDark
-              ? 'rgba(226, 232, 240, 0.78)'
-              : 'rgba(30, 41, 59, 0.78)';
-            ctx.fillText(formatDisplayTime(t), x + 3, 4);
-          }
-        }
-        ctx.restore();
-      }
-    }
-
-    // Track 2: Audio Loudness Mirrored Waveform + Top Envelope Curve
-    const waveCanvas = waveCanvasRef.current;
-    if (waveCanvas) {
-      const targetW = Math.floor(width * dpr);
-      const targetH = Math.floor(WAVE_HEIGHT * dpr);
-      if (waveCanvas.width !== targetW || waveCanvas.height !== targetH) {
-        waveCanvas.width = targetW;
-        waveCanvas.height = targetH;
-      }
-      const ctx = waveCanvas.getContext('2d');
-      if (ctx) {
-        ctx.save();
-        ctx.scale(dpr, dpr);
-        ctx.clearRect(0, 0, width, WAVE_HEIGHT);
-
-        const centerY = WAVE_HEIGHT * 0.52;
-        const maxAmp = WAVE_HEIGHT * 0.44;
-        const playheadLocalX = smoothTimeRef.current * pxPerSec - currentScrollLeft;
-
-        // Subtle centerline
-        ctx.strokeStyle = isDark
-          ? 'rgba(255, 255, 255, 0.08)'
-          : 'rgba(15, 23, 42, 0.08)';
-        ctx.beginPath();
-        ctx.moveTo(0, Math.round(centerY) + 0.5);
-        ctx.lineTo(width, Math.round(centerY) + 0.5);
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        const frames = loudnessTrack.rmsFrames;
-        const vocalFrames = showVocalOverlay
-          ? loudnessTrack.vocalRmsFrames ?? null
-          : null;
-        const hasVocalOverlay = Boolean(vocalFrames && vocalFrames.length > 0);
-        const totalFrames = frames.length;
-        const stepPx = 2;
-        const playedPts: Array<{ x: number; y: number }> = [];
-        const unplayedPts: Array<{ x: number; y: number }> = [];
-
-        const sampleFromFrames = (
-          source: Float32Array,
-          worldX: number,
-        ): number => {
-          const len = source.length;
-          if (len === 0) return 0;
-          const t0 = Math.max(0, worldX / pxPerSec);
-          const t1 = Math.max(t0, (worldX + stepPx) / pxPerSec);
-          const idx0 = Math.floor(t0 / RMS_STEP_SEC);
-          const idx1 = Math.floor(t1 / RMS_STEP_SEC);
-          if (idx0 >= len) return 0;
-          let peak = 0;
-          const endIdx = Math.min(len - 1, Math.max(idx0, idx1));
-          for (let i = Math.max(0, idx0); i <= endIdx; i += 1) {
-            if (source[i] > peak) peak = source[i];
-          }
-          return peak;
-        };
-
-        const sampleWorldAmp = (worldX: number): number => {
-          if (totalFrames === 0) return 0.04;
-          return sampleFromFrames(frames, worldX);
-        };
-
-        // Draw mirrored bars in 2px world-anchored columns to prevent subpixel shimmer during scroll
-        const firstWorldX = Math.floor(currentScrollLeft / stepPx) * stepPx;
-        const maxWorldX = currentScrollLeft + width;
-        for (let worldX = firstWorldX; worldX < maxWorldX; worldX += stepPx) {
-          const x = worldX - currentScrollLeft;
-          const ampRatio = sampleWorldAmp(worldX);
-          if (ampRatio <= 0) continue;
-          const h = Math.max(2, ampRatio * maxAmp);
-          const isPlayed = x <= playheadLocalX;
-          const topY = centerY - h;
-
-          if (isPlayed) {
-            ctx.fillStyle = accent;
-            ctx.globalAlpha = hasVocalOverlay ? 0.36 : 0.78;
-            playedPts.push({ x, y: topY });
-          } else {
-            ctx.fillStyle = isDark
-              ? hasVocalOverlay
-                ? 'rgba(241, 245, 249, 0.14)'
-                : 'rgba(241, 245, 249, 0.24)'
-              : hasVocalOverlay
-                ? 'rgba(100, 116, 139, 0.16)'
-                : 'rgba(100, 116, 139, 0.28)';
-            ctx.globalAlpha = 1;
-            if (playedPts.length > 0 && unplayedPts.length === 0) {
-              unplayedPts.push(playedPts[playedPts.length - 1]);
-            }
-            unplayedPts.push({ x, y: topY });
-          }
-
-          ctx.fillRect(x, topY, 1.5, h * 2);
-        }
-
-        // Top envelope curve for unplayed segment
-        if (unplayedPts.length > 1) {
-          ctx.globalAlpha = hasVocalOverlay ? 0.55 : 1;
-          ctx.strokeStyle = isDark
-            ? 'rgba(241, 245, 249, 0.42)'
-            : 'rgba(71, 85, 105, 0.45)';
-          ctx.lineWidth = 1.25;
-          ctx.beginPath();
-          ctx.moveTo(unplayedPts[0].x, unplayedPts[0].y);
-          for (let i = 1; i < unplayedPts.length; i += 1) {
-            ctx.lineTo(unplayedPts[i].x, unplayedPts[i].y);
-          }
-          ctx.stroke();
-        }
-
-        // Top envelope curve for played segment
-        if (playedPts.length > 1) {
-          ctx.globalAlpha = hasVocalOverlay ? 0.55 : 0.95;
-          ctx.strokeStyle = accent;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(playedPts[0].x, playedPts[0].y);
-          for (let i = 1; i < playedPts.length; i += 1) {
-            ctx.lineTo(playedPts[i].x, playedPts[i].y);
-          }
-          ctx.stroke();
-        }
-
-        // Overlay pure vocal RMS envelope in high-contrast emerald/cyan when available
-        if (vocalFrames && vocalFrames.length > 0) {
-          const vocalPlayedPts: Array<{ x: number; y: number }> = [];
-          const vocalUnplayedPts: Array<{ x: number; y: number }> = [];
-
-          for (let worldX = firstWorldX; worldX < maxWorldX; worldX += stepPx) {
-            const x = worldX - currentScrollLeft;
-            const vAmp = sampleFromFrames(vocalFrames, worldX);
-            if (vAmp <= 0.045) continue;
-            const vh = Math.max(1.5, vAmp * maxAmp);
-            const isPlayed = x <= playheadLocalX;
-            const topY = centerY - vh;
-
-            if (isPlayed) {
-              ctx.fillStyle = isDark
-                ? 'rgba(45, 212, 191, 0.72)'
-                : 'rgba(13, 148, 136, 0.72)';
-              ctx.globalAlpha = 1;
-              vocalPlayedPts.push({ x, y: topY });
-            } else {
-              ctx.fillStyle = isDark
-                ? 'rgba(52, 211, 153, 0.45)'
-                : 'rgba(16, 185, 129, 0.45)';
-              ctx.globalAlpha = 1;
-              if (vocalPlayedPts.length > 0 && vocalUnplayedPts.length === 0) {
-                vocalUnplayedPts.push(vocalPlayedPts[vocalPlayedPts.length - 1]);
-              }
-              vocalUnplayedPts.push({ x, y: topY });
-            }
-
-            ctx.fillRect(x, topY, 1.5, vh * 2);
-          }
-
-          if (vocalUnplayedPts.length > 1) {
-            ctx.globalAlpha = 0.92;
-            ctx.strokeStyle = isDark ? '#34d399' : '#059669';
-            ctx.lineWidth = 1.35;
-            ctx.beginPath();
-            ctx.moveTo(vocalUnplayedPts[0].x, vocalUnplayedPts[0].y);
-            for (let i = 1; i < vocalUnplayedPts.length; i += 1) {
-              ctx.lineTo(vocalUnplayedPts[i].x, vocalUnplayedPts[i].y);
-            }
-            ctx.stroke();
-          }
-
-          if (vocalPlayedPts.length > 1) {
-            ctx.globalAlpha = 1;
-            ctx.strokeStyle = isDark ? '#2dd4bf' : '#0d9488';
-            ctx.lineWidth = 1.75;
-            ctx.beginPath();
-            ctx.moveTo(vocalPlayedPts[0].x, vocalPlayedPts[0].y);
-            for (let i = 1; i < vocalPlayedPts.length; i += 1) {
-              ctx.lineTo(vocalPlayedPts[i].x, vocalPlayedPts[i].y);
-            }
-            ctx.stroke();
-          }
-        }
-
-        ctx.restore();
-      }
-    }
+    drawVisibleTrackCanvases({
+      rulerCanvas: rulerCanvasRef.current,
+      waveCanvas: waveCanvasRef.current,
+      width,
+      dpr,
+      scrollLeft: currentScrollLeft,
+      pxPerSec,
+      playheadTimeSec: smoothTimeRef.current,
+      rmsFrames: loudnessTrack.rmsFrames,
+      vocalRmsFrames: loudnessTrack.vocalRmsFrames ?? null,
+      showVocalOverlay,
+      accentColor: accent,
+      isDark,
+    });
   }, [
     viewportWidth,
     pxPerSec,
@@ -776,6 +502,8 @@ export function MultiTrackCanvas({
     stylePreset,
   ]);
 
+  drawVisibleCanvasesRef.current = drawVisibleCanvases;
+
   const scheduleCanvasDraw = useCallback(() => {
     if (drawRafRef.current !== null) return;
     drawRafRef.current = requestAnimationFrame(() => {
@@ -783,57 +511,6 @@ export function MultiTrackCanvas({
       drawVisibleCanvases();
     });
   }, [drawVisibleCanvases]);
-
-  // Sync high-precision interpolation clock with store time & play/seek state
-  useEffect(() => {
-    if (isScrubbingPlayheadRef.current) {
-      updatePlayheadDom(smoothTimeRef.current, pxPerSec);
-      return;
-    }
-
-    const now = performance.now();
-    const prev = prevClockSyncRef.current;
-    const currentSongKey = selectedSong?.id ?? null;
-    const hardSync =
-      !effectiveIsPlaying ||
-      !prev.effectiveIsPlaying ||
-      prev.seekVersion !== effectiveSeekVersion ||
-      prev.songId !== currentSongKey ||
-      prev.trackMode !== auditionTrackMode;
-
-    if (hardSync) {
-      playClockRef.current = { baseTime: activeTimeSec, perfNow: now };
-      smoothTimeRef.current = activeTimeSec;
-      updatePlayheadDom(activeTimeSec, pxPerSec);
-    } else {
-      const predicted =
-        playClockRef.current.baseTime + (now - playClockRef.current.perfNow) / 1000;
-      const diff = activeTimeSec - predicted;
-      if (Math.abs(diff) > 0.35) {
-        playClockRef.current = { baseTime: activeTimeSec, perfNow: now };
-        smoothTimeRef.current = activeTimeSec;
-      } else {
-        const blended = Math.max(0, predicted + diff * 0.2);
-        playClockRef.current = { baseTime: blended, perfNow: now };
-      }
-      updatePlayheadDom(smoothTimeRef.current, pxPerSec);
-    }
-
-    prevClockSyncRef.current = {
-      effectiveIsPlaying,
-      seekVersion: effectiveSeekVersion,
-      songId: currentSongKey,
-      trackMode: auditionTrackMode,
-    };
-  }, [
-    activeTimeSec,
-    effectiveIsPlaying,
-    effectiveSeekVersion,
-    auditionTrackMode,
-    selectedSong?.id,
-    pxPerSec,
-    updatePlayheadDom,
-  ]);
 
   useEffect(() => {
     if (!effectiveIsPlaying) {
@@ -845,20 +522,12 @@ export function MultiTrackCanvas({
     scheduleCanvasDraw();
   }, [scheduleCanvasDraw, totalWidth]);
 
-  // Cancel all pending RAFs and global window pointer listeners on unmount
+  // Cancel pending draw RAF and global window pointer listeners on unmount
   useEffect(() => {
     return () => {
       if (drawRafRef.current !== null) {
         cancelAnimationFrame(drawRafRef.current);
         drawRafRef.current = null;
-      }
-      if (playbackRafRef.current !== null) {
-        cancelAnimationFrame(playbackRafRef.current);
-        playbackRafRef.current = null;
-      }
-      if (smoothScrollRafRef.current !== null) {
-        cancelAnimationFrame(smoothScrollRafRef.current);
-        smoothScrollRafRef.current = null;
       }
       panCleanupRef.current?.();
       scrubCleanupRef.current?.();
@@ -927,65 +596,6 @@ export function MultiTrackCanvas({
     };
   }, []);
 
-  const cancelSmoothScroll = useCallback(() => {
-    if (smoothScrollRafRef.current !== null) {
-      cancelAnimationFrame(smoothScrollRafRef.current);
-      smoothScrollRafRef.current = null;
-    }
-  }, []);
-
-  const startSmoothScrollTo = useCallback(
-    (targetScroll: number) => {
-      const el = scrollContainerRef.current;
-      if (!el) return;
-      cancelSmoothScroll();
-      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-      const clampedTarget = safeClamp(targetScroll, 0, maxScroll);
-      const startScroll = el.scrollLeft;
-      const distance = clampedTarget - startScroll;
-
-      if (Math.abs(distance) < 1) {
-        isProgrammaticScrollRef.current = true;
-        lastAutoScrollTargetRef.current = clampedTarget;
-        el.scrollLeft = clampedTarget;
-        scrollLeftRef.current = clampedTarget;
-        syncVisibleWindowIfNeeded(clampedTarget);
-        drawVisibleCanvases();
-        return;
-      }
-
-      const durationMs = 280;
-      const startTime = performance.now();
-
-      const step = (now: number) => {
-        const container = scrollContainerRef.current;
-        if (!container) {
-          smoothScrollRafRef.current = null;
-          return;
-        }
-        const progress = Math.min(1, (now - startTime) / durationMs);
-        const eased = 1 - Math.pow(1 - progress, 3);
-        const next = startScroll + distance * eased;
-
-        isProgrammaticScrollRef.current = true;
-        lastAutoScrollTargetRef.current = next;
-        container.scrollLeft = next;
-        scrollLeftRef.current = next;
-        syncVisibleWindowIfNeeded(next);
-        drawVisibleCanvases();
-
-        if (progress < 1) {
-          smoothScrollRafRef.current = requestAnimationFrame(step);
-        } else {
-          smoothScrollRafRef.current = null;
-        }
-      };
-
-      smoothScrollRafRef.current = requestAnimationFrame(step);
-    },
-    [cancelSmoothScroll, drawVisibleCanvases, syncVisibleWindowIfNeeded],
-  );
-
   // Keyboard shortcut: Ctrl+Q (scroll left) / Ctrl+E (scroll right) on timeline
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1047,85 +657,6 @@ export function MultiTrackCanvas({
     drawVisibleCanvases,
     startSmoothScrollTo,
     syncVisibleWindowIfNeeded,
-  ]);
-
-  // 60fps interpolated playhead + synchronized scroll follower during playback
-  useEffect(() => {
-    if (!effectiveIsPlaying) {
-      if (playbackRafRef.current !== null) {
-        cancelAnimationFrame(playbackRafRef.current);
-        playbackRafRef.current = null;
-      }
-      return undefined;
-    }
-
-    const tick = () => {
-      if (!isScrubbingPlayheadRef.current) {
-        const { baseTime, perfNow } = playClockRef.current;
-        const smoothTime = safeClamp(
-          baseTime + (performance.now() - perfNow) / 1000,
-          0,
-          maxTimeBoundRef.current,
-        );
-        smoothTimeRef.current = smoothTime;
-        updatePlayheadDom(smoothTime, pxPerSecRef.current);
-      }
-
-      if (
-        followPlayheadRef.current &&
-        !isPanningRef.current &&
-        !isScrubbingPlayheadRef.current &&
-        dragStateRef.current === null
-      ) {
-        const el = scrollContainerRef.current;
-        if (el && el.clientWidth > 0) {
-          const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-          const playheadX = smoothTimeRef.current * pxPerSecRef.current;
-          const desired = safeClamp(
-            playheadX - el.clientWidth * 0.45,
-            0,
-            maxScroll,
-          );
-          const diff = desired - el.scrollLeft;
-
-          if (Math.abs(diff) > 0.05) {
-            let next: number;
-            if (smoothCatchUpRef.current || Math.abs(diff) > 36) {
-              if (Math.abs(diff) < 1.5) {
-                next = desired;
-                smoothCatchUpRef.current = false;
-              } else {
-                next = el.scrollLeft + diff * 0.2;
-              }
-            } else {
-              next = desired;
-            }
-
-            isProgrammaticScrollRef.current = true;
-            lastAutoScrollTargetRef.current = next;
-            el.scrollLeft = next;
-            scrollLeftRef.current = next;
-            syncVisibleWindowIfNeeded(next);
-          }
-        }
-      }
-
-      drawVisibleCanvases();
-      playbackRafRef.current = requestAnimationFrame(tick);
-    };
-
-    playbackRafRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (playbackRafRef.current !== null) {
-        cancelAnimationFrame(playbackRafRef.current);
-        playbackRafRef.current = null;
-      }
-    };
-  }, [
-    effectiveIsPlaying,
-    drawVisibleCanvases,
-    syncVisibleWindowIfNeeded,
-    updatePlayheadDom,
   ]);
 
   const handleTimelineScroll = useCallback(() => {
