@@ -145,3 +145,5 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - `LearningReport.tsx` 新增「听后提问」计数与样本不足提示（<5 次只展示计数不下结论）、「最近变化」最近 3 条反馈与总样本量；新增「清空提问统计」，重置学习同时清空。
 - 单测 `feedbackBudget.test.ts` 5 条；e2e `listening.spec.ts` 改为分歧样例并新增跳过/撤销/关闭提醒用例（22 条）。回归：typecheck、ESLint、71 条 Vitest、22 条 Playwright（串行）、构建（dist/merged-preview）通过。未推送、未部署。详见 [反馈成本控制](反馈成本控制.md)。
 - 用户实测反馈：演示曲目听完没有弹卡片。原因是演示曲自带心情标签、`moodOrigin` 为空但 `moods` 非空，被旧的候选条件排除。已改为「只要标签还没被本人确认过就可问」（含演示曲目、自动分析、批量采纳），并加「还没被问过时第一首必定问一次」；侧边栏「自动对轴」旁的「选做」徽标已删除。新增 e2e「演示曲目听完也会首次弹出听后卡片」，回归 23 条 Playwright 通过。
+- 2026-12-18：用户实测快进不进弹卡（Chrome 的 played 只累计真实播放段，拖到结尾不计）；用户决定把收听门槛从八成降到五成，其余不变。`ASK_LISTEN_SHARE = 0.5` 抽为常量放进 `feedbackBudget.ts`，统计页文案同步改「听满五成」；e2e 增加 45% 不触发、55% 触发的边界检查；回归 23 条 Playwright 通过。
+- 回归时发现「保存歌词」后立刻刷新会丢最后一次修改：IndexedDB 写入是异步排队，界面却同步提示「已保存」。`archiveStorage.ts` 新增 `flushStorage()` 等待所有排队写入提交，`LyricsModal` 改为提交完成才提示「歌词已保存」；`member-b.spec.ts` 该用例补上等待保存提示后再刷新。修复后 23 条 Playwright、71 条 Vitest 全过。

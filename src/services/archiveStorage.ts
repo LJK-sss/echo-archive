@@ -36,8 +36,13 @@ export async function write(action: (store: IDBObjectStore) => void) {
 }
 type Item = { id: string };
 const pending: Promise<unknown>[] = [];
+const pendingWrites = new Set<Promise<unknown>>();
 export async function ready() {
   await Promise.all(pending);
+}
+// 等待所有已排队的 IndexedDB 写入真正提交，界面再提示「已保存」。
+export async function flushStorage() {
+  await Promise.all([...pending, ...pendingWrites]);
 }
 // One atomic transaction for the ordered ID index and changed records.
 export function archiveStorage<T extends object>(field?: keyof T): PersistStorage<T> {
@@ -113,11 +118,14 @@ export function archiveStorage<T extends object>(field?: keyof T): PersistStorag
     },
     setItem(name, value) {
       if (blocked) return;
-      tail = tail
+      const task = tail
         .then(() => save(name, value))
         .catch(() => {
           window.dispatchEvent(new Event('archive-write-error'));
         });
+      tail = task;
+      pendingWrites.add(task);
+      void task.finally(() => pendingWrites.delete(task));
       return tail;
     },
     removeItem(name) {

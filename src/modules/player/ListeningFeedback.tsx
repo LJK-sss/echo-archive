@@ -5,6 +5,7 @@ import {
   askEligible,
   askReason,
   recordAsk,
+  ASK_LISTEN_SHARE,
   type AskReason,
   type AskStats,
 } from '../../services/feedbackBudget';
@@ -53,7 +54,7 @@ export function ListeningFeedback({
       let seconds = 0;
       for (let i = 0; i < el.played.length; i++)
         seconds += el.played.end(i) - el.played.start(i);
-      if (seconds < el.duration * 0.8) return;
+      if (seconds < el.duration * ASK_LISTEN_SHARE) return;
       counted = true;
       if (useJob.getState().rows.some((row) => row.id === current.id && row.group !== 0))
         return;

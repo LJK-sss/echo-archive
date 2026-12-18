@@ -3,6 +3,7 @@ import { IconButton } from '../IconButton';
 import { FileUp } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMusicStore } from '../../store/useMusicStore';
+import { flushStorage } from '../../services/archiveStorage';
 import type { Song } from '../../types/music';
 import {
   findActiveLrcIndex,
@@ -247,11 +248,13 @@ function LyricsEditor({ song }: { song: Song }) {
         <button
           type="button"
           className="accent-btn inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
-          onClick={() => {
+          onClick={async () => {
             const valid = getValidDraft();
             if (valid === null) return;
             try {
               store.updateSongLyrics(song.id, valid);
+              setSavedAt('');
+              await flushStorage();
               setSavedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
             } catch {
               setSavedAt('');

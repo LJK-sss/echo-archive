@@ -22,6 +22,8 @@ export const EMPTY_ASK_STATS: AskStats = {
   recent: [],
 };
 
+// 实际播放满这个比例才算「听过」；拖动/快进不算播放时间。
+export const ASK_LISTEN_SHARE = 0.5;
 // 基础建议与个性化建议的分歧达到这个比例时优先询问；否则只做少量随机抽样。
 export const ASK_DIVERGENCE_THRESHOLD = 0.5;
 export const ASK_SAMPLE_RATE = 0.25;

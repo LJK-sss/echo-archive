@@ -66,13 +66,15 @@ async function rearm(page: Page) {
     });
   });
 }
-test('听满八成后自主标注，跳进度不触发，保存并刷新保留', async ({ page }) => {
+test('听满五成后自主标注，跳进度不触发，保存并刷新保留', async ({ page }) => {
   await page.goto('/');
   await page.waitForSelector('main li');
   await arm(page, 20);
   const card = page.getByLabel('听后标注');
   await expect(card).toHaveCount(0);
-  await arm(page, 81);
+  await arm(page, 45);
+  await expect(card).toHaveCount(0);
+  await arm(page, 55);
   await expect(card).toBeVisible();
   await expect(card.getByText('基础建议与个性化建议不一致')).toBeVisible();
   await expect(card.locator('[aria-pressed=true]')).toHaveCount(0);
@@ -160,7 +162,7 @@ test('演示曲目听完也会首次弹出听后卡片', async ({ page }) => {
     Object.defineProperties(el, {
       duration: { value: 100, configurable: true },
       played: {
-        value: { length: 1, start: () => 0, end: () => 81 },
+        value: { length: 1, start: () => 0, end: () => 55 },
         configurable: true,
       },
     });

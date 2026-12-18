@@ -24,6 +24,7 @@ test('imports audio first, supplements lyrics, and confirms duplicate titles', a
   });
   await expect(page.getByLabel('LRC 歌词')).toHaveValue('[00:01.00]后来补充');
   await page.getByRole('button', { name: '保存歌词' }).click();
+  await expect(page.getByRole('dialog').getByRole('status')).toContainText('歌词已保存');
   await page.reload();
   await expect(track).not.toContainText('已复核');
   await page.getByLabel('自定义显示列').click();
