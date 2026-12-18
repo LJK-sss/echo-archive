@@ -1,6 +1,6 @@
 # EchoArchive 接手指南｜成员 B
 
-更新于 2026-12-16。先读本页和 [执行清单](NEXT.md)，再看具体代码。后续每轮在本页末尾追加日期、分支、改动、真实验证、未通过项和下一步。不要只依赖聊天记忆。
+更新于 2026-12-18。当前分支 integration/review-alignment，已基于真实 38aa340 重建。下文 12 月 16 日快照说明仅供追溯，不再执行历史重建。以末尾的审查记录为准。先读本页和 [执行清单](NEXT.md)，再看具体代码。后续每轮在本页末尾追加日期、分支、改动、真实验证、未通过项和下一步。不要只依赖聊天记忆。
 
 ## 先认清项目
 
@@ -63,7 +63,7 @@ npx.cmd playwright test --reporter=line --workers=2
 | src/modules/align-lab                                                  | AlignLabPanel 管状态，AiAlignControlPanel 管参数，alignApi 管接口和取消，alignEngine 管轨道转换，MultiTrackCanvas 拖拽试听，LrcPreviewPanel 预览。handleWriteBack → updateSongLyrics → lrcRaw。不要只写 alignedLrcRaw |
 | src/services/mood.ts、audio.worker.ts、utils/mood.ts                   | 音频解码串行，特征计算用 Worker，按歌曲缓存。歌词变化重新评分。BPM、能量和过零率均为粗略特征，不承担专业流派或人声识别                                                                                                |
 | services/organize.ts、learning.ts、utils/recording.ts（均在 src 下）   | 批量任务、弱监督对照、逻辑回归、目录匹配。暂停会等在途任务结束。新批次会丢掉上批可撤销记录，先导出                                                                                                                    |
-| modules/player/ListeningFeedback.tsx、modules/stats/LearningReport.tsx | 真实播放区间达 80% 提醒。每标签页会话最多 3 次，间隔 5 分钟，同曲冷却 7 天。45 秒后收起。跳过无负反馈。统计页可分别关闭提醒和学习                                                                                     |
+| modules/player/ListeningFeedback.tsx、modules/stats/LearningReport.tsx | 真实播放区间达 50% 提醒。每标签页会话最多 3 次，间隔 5 分钟，同曲冷却 7 天。45 秒后收起。跳过无负反馈。统计页可分别关闭提醒和学习                                                                                     |
 | utils/retrieve.ts、aiMatcher.ts、modules/ai-dj                         | 输入意图、硬筛选、稀疏特征重叠与相似度、最多 10 个候选。线上模型只排序并解释候选。没有向量数据库和通用语义嵌入。固定推荐词已删除                                                                                      |
 
 ## 对轴和云端是两套独立服务
@@ -163,3 +163,10 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - 新增 `docs/adr/ADR-003-personalization-and-evaluation.md`：本地轻量学习、选择性提问与反馈前冻结评估的方案对比、决定与约束。
 - 本轮为文档改动，不改运行时代码；测试数字沿用上一轮实测，未新增功能。未推送、未部署。
 - 计划内仅剩 2.4 真实用户低负担冒烟测试，需要用户本人操作（实际听满五成、保存一条自选标签、确认重开保留、关闭偏好不再训练、390px 与桌面）。
+## 2026-12-18 接手审查
+
+检查起点 a1f8b50。已验证本地 origin/main 38aa340 是当前分支祖先。A/B 选中曲目 ID、模拟对轴写回、撤销、人工评估冻结、语种弃答均有代码与测试支撑。语种 36 首纯音乐从 9 个错误判定降到 0 的方式是全部留空，不得声称已正确识别 36 首。个人学习有效性仍需自然积累反馈。
+
+审查发现听后保存未等待数据库、存储层吞掉异常、撤销整曲快照会覆盖后续修改、500 条窗口已满时按条数撤销失效。已让等待写入的调用者收到失败，撤销仅恢复本次心情字段和对应样本，保留后续修改。不同存储分开提交，极端故障仍可能部分成功，不能承诺跨库原子回滚。实际播放达一半才具备询问资格，抽样与冷却仍生效。关闭学习仍可保存标签。搜索字段按曲目对象缓存，后续更新需保持不可变写法。
+
+本地验证通过 lint、包含 tsc 的构建、14 文件 74 单测、27 项串行 Chrome 测试、4 个改动代码文件 Prettier。使用内置 WAV 实际播放并刷新，桌面学习开启、390px 学习关闭。另测写入异常、满 500 条撤销保留后续歌词。5000 首模拟搜索 P95 首轮 112 ms，缓存后复测 25 ms，机器负载不同，仅作观察。未代替用户评价主观听感。按既有范围未连接真实 GPU、生产站点和付费服务，未推送。

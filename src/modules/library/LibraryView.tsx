@@ -21,6 +21,24 @@ import { useMusicStore } from '../../store/useMusicStore';
 
 import { importSongs } from './importSongs';
 
+// Store edits replace the song object, so updated metadata misses this cache.
+const indexByTrack = new WeakMap<Song, string[]>();
+function searchFields(song: Song) {
+  const cached = indexByTrack.get(song);
+  if (cached) return cached;
+  const fields = [
+    ...(song.genres ?? []),
+    song.title,
+    song.artist,
+    song.album,
+    song.year ? String(song.year) : '待补充',
+    song.language,
+    song.vocal ?? '未知',
+    ...song.moods,
+  ].map((value) => value.toLocaleLowerCase());
+  indexByTrack.set(song, fields);
+  return fields;
+}
 export function LibraryView() {
   const store = useMusicStore(
     useShallow((state) => ({
@@ -130,21 +148,9 @@ export function LibraryView() {
       (!song.year || song.year < Number(from) || (to && song.year > Number(to)))
     )
       return false;
-    const fields = query
-      ? [
-          ...(song.genres ?? []),
-          song.title,
-          song.artist,
-          song.album,
-          song.year ? String(song.year) : '待补充',
-          song.language,
-          song.vocal ?? '未知',
-          ...song.moods,
-        ].map((value) => value.toLocaleLowerCase())
-      : [];
     const matchesQuery =
       !query ||
-      fields.some((value) =>
+      searchFields(song).some((value) =>
         store.searchMode === 'strict' ? value === query : value.includes(query),
       );
     return (

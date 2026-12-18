@@ -1,7 +1,7 @@
 # EchoArchive 团队项目文档
 
 [GitHub 仓库](https://github.com/LJK-sss/echo-archive)  
-在线演示地址待部署后填写。
+仓库登记的[演示地址](https://echo-archive-eight.vercel.app)尚待双方确认，当前本地集成版未发布。
 
 ## 1. 项目概述与需求
 
@@ -9,7 +9,7 @@ EchoArchive 面向整理个人曲库和歌词的音乐爱好者。两条核心�
 
 ## 2. 产品设计与架构
 
-沿用[项目原型](../ui-preview.html)的侧栏、内容区和全局播放器结构。曲库、播放器、歌词和统计共享 Zustand 中的曲目数据。全局播放器持有唯一音频元素，歌词工作台通过 Store 调用播放和跳转。内置和导入曲目的歌词从持久化状态恢复，导入音频由浏览器的 IndexedDB 保存。
+沿用[项目原型](../ui-preview.html)的侧栏、内容区和全局播放器结构。曲库、播放器、歌词和统计共享 Zustand 中的曲目数据。全局播放器管理主播放时钟，对轴页另有人声试听音频元素，歌词工作台通过 Store 调用播放和跳转。内置和导入曲目的歌词从持久化状态恢复，导入音频由浏览器的 IndexedDB 保存。
 
 ## 3. 系统实现与工程实践
 
@@ -22,7 +22,9 @@ EchoArchive 面向整理个人曲库和歌词的音乐爱好者。两条核心�
 
 ## 5. 测试与质量保障
 
-截至 2026-12-18，本地合并分支 `integration/review-alignment`：`npm run typecheck`、`npm run lint` 通过；Vitest 共 14 个测试文件、74 条用例全部通过；Chrome Playwright 共 23 条用例在本机开发服务上串行全部通过（`--config dist/preview.config.ts`）；`npm run build -- --outDir dist/merged-preview` 构建成功（`dist/preview.config.ts` 保留）。单测覆盖共享 LRC、Store 边界、语种识别、全局播放器、对轴工作台、听后反馈预算、曲风/心情归一化、版本识别与独立评估；Playwright 覆盖曲库入队及实际播放、非法歌词拒绝、保存后刷新复核、听后卡片门槛与撤销、A/B 联调与模拟对轴写回等。并行跑 Playwright 曾有偶发失败，串行稳定通过，原因未定位，演示和验收一律串行执行。
+截至 2026-12-18，本地合并分支 `integration/review-alignment`：`npm run typecheck`、`npm run lint` 通过；Vitest 共 14 个测试文件、74 条用例全部通过；Chrome Playwright 共 27 条用例在本机开发服务上串行全部通过（`--config dist/preview.config.ts`）；`npm run build -- --outDir dist/audit` 构建成功（`dist/preview.config.ts` 保留）。单测覆盖共享 LRC、Store 边界、语种识别、全局播放器、对轴工作台、听后反馈预算、曲风/心情归一化、版本识别与独立评估；Playwright 覆盖曲库入队及实际播放、非法歌词拒绝、保存后刷新复核、听后卡片门槛与撤销、A/B 联调与模拟对轴写回等。并行跑 Playwright 曾有偶发失败，串行稳定通过，原因未定位，演示和验收一律串行执行。
+
+本轮新增 4 条浏览器回归，覆盖真实 WAV 播放过半后的提示、开关学习后重开保留、满 500 条时撤销不覆盖后续歌词，以及存储异常时不误报保存成功。使用桌面和 390px 浏览器视口，未进行真人体验打分。
 
 ## 6. AI 协作与技术决策
 

@@ -1,3 +1,5 @@
+import { flushStorage } from '../../services/archiveStorage';
+import type { Example } from '../../services/learning';
 import { useEffect, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { useLearning, recordFeedback, freezeForSong } from '../../services/learning';
@@ -7,7 +9,6 @@ import {
   recordAsk,
   ASK_LISTEN_SHARE,
   type AskReason,
-  type AskStats,
 } from '../../services/feedbackBudget';
 import { useMusicStore } from '../../store/useMusicStore';
 import { useJob } from '../../services/organize';
@@ -17,8 +18,9 @@ import type { Song } from '../../types/music';
 
 type Saved = {
   prevSong: Song;
-  prevStats: AskStats | undefined;
-  prevExampleCount: number;
+  added?: Example;
+  evicted?: Example;
+  outcome: 'confirmed' | 'modified';
   tags: string[];
 };
 
@@ -120,25 +122,43 @@ export function ListeningFeedback({
     const t = setTimeout(() => setSaved(null), 10000);
     return () => clearTimeout(t);
   }, [saved]);
-  function undo() {
+  async function undo() {
     if (!saved) return;
     const state = useMusicStore.getState();
+    const prev = saved.prevSong;
+    const current = state.songs.find((s) => s.id === prev.id);
+    setSaved(null);
+    if (!current || current.moodOrigin !== 'listen' || current.moods !== saved.tags) {
+      state.showToast('warning', '标签已经变化，已保留最新内容');
+      return;
+    }
+    const { moods, rawMoods, autoMoods, moodOrigin, moodSuggestion } = prev;
     const songs = state.songs.map((s) =>
-      s.id === saved.prevSong.id ? saved.prevSong : s,
+      s === current
+        ? { ...s, moods, rawMoods, autoMoods, moodOrigin, moodSuggestion }
+        : s,
     );
     useMusicStore.setState({
       songs,
       currentSong: songs.find((s) => s.id === state.currentSongId) ?? null,
     });
     const learning = useLearning.getState();
+    const examples = learning.examples.filter((e) => e !== saved.added);
+    if (saved.evicted && examples.length < learning.examples.length)
+      examples.unshift(saved.evicted);
+    const stats = learning.askStats;
     useLearning.setState({
-      examples:
-        learning.examples.length > saved.prevExampleCount
-          ? learning.examples.slice(0, saved.prevExampleCount)
-          : learning.examples,
-      askStats: saved.prevStats,
+      examples,
+      askStats: stats
+        ? { ...stats, [saved.outcome]: Math.max(0, stats[saved.outcome] - 1) }
+        : stats,
     });
-    setSaved(null);
+    try {
+      await flushStorage();
+    } catch {
+      state.showToast('error', '撤销未能写入，请检查存储空间');
+      return;
+    }
     state.showToast('info', '已撤销这次听后标注');
   }
   if (saved) {
@@ -169,7 +189,7 @@ export function ListeningFeedback({
     return null;
   const normalized = normalizeMoods([...chosen, draft]);
   const tags = normalized.tags;
-  function submit() {
+  async function submit() {
     const state = useMusicStore.getState();
     const latest = state.songs.find((s) => s.id === id);
     if (
@@ -181,6 +201,11 @@ export function ListeningFeedback({
     const before = useLearning.getState();
     const unchanged = sameTags(latest.moods, tags);
     recordFeedback(latest, tags, true, true);
+    clearFreeze(id);
+    const after = useLearning.getState().examples;
+    const added = after !== before.examples ? after[after.length - 1] : undefined;
+    const evicted =
+      added && before.examples.length === 500 ? before.examples[0] : undefined;
     const songs = state.songs.map((s) =>
       s.id === id
         ? {
@@ -198,13 +223,20 @@ export function ListeningFeedback({
       currentSong: songs.find((s) => s.id === state.currentSongId) ?? null,
     });
     recordAsk(unchanged ? 'confirmed' : 'modified');
+    show('');
+    try {
+      await flushStorage();
+    } catch {
+      state.showToast('error', '标注未能完整写入，请检查浏览器存储空间');
+      return;
+    }
     setSaved({
       prevSong: latest,
-      prevStats: before.askStats,
-      prevExampleCount: before.examples.length,
+      added,
+      evicted,
+      outcome: unchanged ? 'confirmed' : 'modified',
       tags,
     });
-    show('');
     state.showToast('success', unchanged ? '已确认原有心情标签' : '已保存你的心情标签');
   }
   return (
@@ -231,7 +263,7 @@ export function ListeningFeedback({
         {reason === 'divergence'
           ? '基础建议与个性化建议不一致，所以优先问你'
           : reason === 'first'
-            ? '第一次听完整首，先问你一次；之后只在分歧大或少量抽样时出现'
+            ? '已听过半，首次邀请你标注。之后只在分歧大或少量抽样时出现'
             : '随机抽样：只问少量歌曲，不会逐首追问'}
       </p>
       <div className="flex flex-wrap gap-2">

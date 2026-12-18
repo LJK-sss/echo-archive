@@ -164,7 +164,7 @@ test('跳过、关闭提醒只记次数，保存后可撤销恢复', async ({ pa
     askStats: { shown: 3, dismissed: 1 },
   });
 });
-test('演示曲目听完也会首次弹出听后卡片', async ({ page }) => {
+test('演示曲目听过半也会首次弹出听后卡片', async ({ page }) => {
   await page.goto('/');
   await page.waitForSelector('main li');
   await page.evaluate(() => {
@@ -180,7 +180,7 @@ test('演示曲目听完也会首次弹出听后卡片', async ({ page }) => {
   });
   const card = page.getByLabel('听后标注');
   await expect(card).toBeVisible();
-  await expect(card.getByText('第一次听完整首')).toBeVisible();
+  await expect(card.getByText('已听过半')).toBeVisible();
 });
 test('联网核对须主动启用，展示版本来源和冲突', async ({ page }) => {
   let sent = 0;
@@ -215,4 +215,123 @@ test('联网核对须主动启用，展示版本来源和冲突', async ({ page 
   await expect(dialog.getByText(/与目录冲突/)).toBeVisible();
   await expect(dialog.getByRole('link')).toHaveAttribute('href', /music.apple.com/);
   expect(sent).toBe(1);
+});
+for (const enabled of [true, false]) {
+  test('实际播放 WAV 过半并重开，学习开关 ' + enabled, async ({ page }) => {
+    test.setTimeout(45000);
+    if (!enabled) await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page
+      .getByLabel('导入本地音频和同名 LRC')
+      .setInputFiles('public/audio/song-01.wav');
+    const row = page.getByRole('listitem').filter({ hasText: 'song-01' });
+    await expect(row).toBeVisible();
+    await page.evaluate(async (enabled) => {
+      const path = performance
+        .getEntriesByType('resource')
+        .find((x) => x.name.includes('/src/services/learning.ts'))!.name;
+      (await import(path)).useLearning.setState({ enabled });
+      document.querySelector('audio')!.muted = true;
+    }, enabled);
+    await row.getByRole('button', { name: '播放 song-01', exact: true }).click();
+    const card = page.getByLabel('听后标注');
+    await expect(card).toBeVisible({ timeout: 22000 });
+    expect(
+      await page
+        .locator('audio')
+        .first()
+        .evaluate((el: HTMLAudioElement) => el.currentTime / el.duration),
+    ).toBeGreaterThanOrEqual(0.49);
+    await card.getByText('伤感', { exact: true }).click();
+    await card.getByText('保存标签').click();
+    await expect(card.getByText('已保存听后标注')).toBeVisible();
+    await page.reload();
+    await expect(row).toBeVisible();
+    expect((await learning(page)).examples).toBe(enabled ? 1 : 0);
+    const saved = await page.evaluate(async () => {
+      const path = performance
+        .getEntriesByType('resource')
+        .find((x) => x.name.includes('/src/store/useMusicStore.ts'))!.name;
+      return (await import(path)).useMusicStore
+        .getState()
+        .songs.find((s: { title: string }) => s.title === 'song-01');
+    });
+    expect(saved.moods).toEqual(['伤感']);
+    expect(saved.moodOrigin).toBe('listen');
+  });
+}
+test('撤销仅移除本次反馈，保留随后改动和已满的学习窗口', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('main li');
+  await arm(page, 55);
+  const card = page.getByLabel('听后标注');
+  await card.getByText('伤感').click();
+  await page.evaluate(async () => {
+    const path = performance
+      .getEntriesByType('resource')
+      .find((x) => x.name.includes('/src/services/learning.ts'))!.name;
+    const store = (await import(path)).useLearning;
+    store.setState({
+      examples: Array.from({ length: 500 }, (_, i) => ({
+        id: String(i),
+        actual: [],
+        prediction: [],
+        positive: [],
+        negative: [],
+        features: [],
+        weight: 0.3,
+        baseline: [],
+      })),
+    });
+  });
+  await card.getByText('保存标签').click();
+  await expect(card.getByText('已保存听后标注')).toBeVisible();
+  await page.evaluate(async () => {
+    const path = performance
+      .getEntriesByType('resource')
+      .find((x) => x.name.includes('/src/store/useMusicStore.ts'))!.name;
+    const store = (await import(path)).useMusicStore;
+    const s = store.getState();
+    const currentSong = { ...s.currentSong, lrcRaw: '[00:00.00]稍后修正' };
+    store.setState({
+      songs: s.songs.map((x: { id: string }) =>
+        x.id === currentSong.id ? currentSong : x,
+      ),
+      currentSong,
+    });
+  });
+  await card.getByText('撤销', { exact: true }).click();
+  await expect(page.getByText('已撤销这次听后标注')).toBeVisible();
+  await page.reload();
+  await page.waitForSelector('main li');
+  const data = await page.evaluate(async () => {
+    const mod = async (n: string) =>
+      import(
+        performance.getEntriesByType('resource').find((x) => x.name.includes(n + '.ts'))!
+          .name
+      );
+    const samples = (await mod('services/learning')).useLearning.getState().examples;
+    return [
+      (await mod('store/useMusicStore')).useMusicStore.getState().currentSong.lrcRaw,
+      samples.length,
+      samples[0].id,
+      samples[499].id,
+    ];
+  });
+  expect(data).toEqual(['[00:00.00]稍后修正', 500, '0', '499']);
+});
+test('写入失败不会显示保存成功', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('main li');
+  await arm(page, 55);
+  const card = page.getByLabel('听后标注');
+  await card.getByText('伤感').click();
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('test', 'QuotaExceededError');
+    };
+  });
+  await card.getByText('保存标签').click();
+  await expect(page.getByText(/标注未能完整写入/)).toBeVisible();
+  await expect(card.getByText('已保存听后标注')).toHaveCount(0);
 });

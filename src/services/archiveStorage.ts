@@ -118,14 +118,13 @@ export function archiveStorage<T extends object>(field?: keyof T): PersistStorag
     },
     setItem(name, value) {
       if (blocked) return;
-      const task = tail
-        .then(() => save(name, value))
-        .catch(() => {
-          window.dispatchEvent(new Event('archive-write-error'));
-        });
-      tail = task;
+      const task = tail.then(() => save(name, value));
+      tail = task.catch(() => {
+        window.dispatchEvent(new Event('archive-write-error'));
+      });
+
       pendingWrites.add(task);
-      void task.finally(() => pendingWrites.delete(task));
+      void tail.finally(() => pendingWrites.delete(task));
       return tail;
     },
     removeItem(name) {
