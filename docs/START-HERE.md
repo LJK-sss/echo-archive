@@ -147,3 +147,11 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - 用户实测反馈：演示曲目听完没有弹卡片。原因是演示曲自带心情标签、`moodOrigin` 为空但 `moods` 非空，被旧的候选条件排除。已改为「只要标签还没被本人确认过就可问」（含演示曲目、自动分析、批量采纳），并加「还没被问过时第一首必定问一次」；侧边栏「自动对轴」旁的「选做」徽标已删除。新增 e2e「演示曲目听完也会首次弹出听后卡片」，回归 23 条 Playwright 通过。
 - 2026-12-18：用户实测快进不进弹卡（Chrome 的 played 只累计真实播放段，拖到结尾不计）；用户决定把收听门槛从八成降到五成，其余不变。`ASK_LISTEN_SHARE = 0.5` 抽为常量放进 `feedbackBudget.ts`，统计页文案同步改「听满五成」；e2e 增加 45% 不触发、55% 触发的边界检查；回归 23 条 Playwright 通过。
 - 回归时发现「保存歌词」后立刻刷新会丢最后一次修改：IndexedDB 写入是异步排队，界面却同步提示「已保存」。`archiveStorage.ts` 新增 `flushStorage()` 等待所有排队写入提交，`LyricsModal` 改为提交完成才提示「歌词已保存」；`member-b.spec.ts` 该用例补上等待保存提示后再刷新。修复后 23 条 Playwright、71 条 Vitest 全过。
+
+## 2026-12-18 第十轮：NEXT 3.3 让评估真正独立
+
+- 新增 `src/services/evaluation.ts`：冻结快照类型 `FrozenPrediction`（baseline/personal/at/rules/model）、`RULES_VERSION = 'mood-rules-2'`、盲测配对分析 `buildEvaluation`（胜/平/负、平均 F1、需修改比例、平均耗时、按歌手/曲风分组、10 首以上按时间切前后半、排除项计数、词表外标签、非盲数据单列）。
+- `learning.ts`：`freezeForSong` 在听后卡片展示时冻结两份预测存入 `useLearning.pending`；`recordFeedback` 优先使用冻结快照并写入 `Example.frozen/blind/elapsedMs/batchAdopted/at`，保存后清除 pending；`analyze` 在生成建议时写入 `moodSuggestion.frozen`；整理面板示例补 `blind:false` 与时间。旧数据无快照仍可记，但标为“未冻结”不进配对。
+- 新增 `src/modules/stats/EvaluationReport.tsx` 挂在统计页：盲测配对与排除说明、采纳/修改/批量单列为非盲、样本 <5 只记数、关闭本地学习回基线的提示与排查顺序（覆盖→词表→阈值→模型偏差）。
+- 单测 `src/tests/unit/evaluation.test.ts` 3 条；e2e `listening.spec.ts` 断言冻结快照与统计页独立评估区块。回归：typecheck、ESLint、74 条 Vitest、23 条 Chrome Playwright（串行）、构建（dist/merged-preview）通过。未推送、未部署。详见 [独立评估](独立评估.md)。
+- 剩余：2.4 真实用户冒烟测试（需用户本人操作）；3.5 课程和面试材料（acu-log、project-report、ADR 审校）。

@@ -5,6 +5,7 @@ import type { Song } from '../types/music';
 import { topTags } from '../utils/mood';
 import { moods } from '../modules/library/metadata';
 import type { AskStats } from './feedbackBudget';
+import { RULES_VERSION, type FrozenPrediction } from './evaluation';
 
 export type Example = {
   id: string;
@@ -19,6 +20,12 @@ export type Example = {
   batch?: string;
   source?: 'listen' | 'edit' | 'accept' | 'batch';
   prior?: string[];
+  /** 反馈之前冻结的基础/个性化预测、时间与模型版本 */
+  frozen?: FrozenPrediction;
+  blind?: boolean;
+  elapsedMs?: number;
+  batchAdopted?: boolean;
+  at?: number;
 };
 type Model = Record<string, Record<string, number>>;
 type Learning = {
@@ -26,6 +33,8 @@ type Learning = {
   snoozed?: Record<string, number>;
   plays?: Record<string, number>;
   askStats?: AskStats;
+  /** 听后卡片展示时冻结、尚未反馈的预测快照（按歌曲 id） */
+  pending?: Record<string, FrozenPrediction>;
   enabled: boolean;
   examples: Example[];
 };
@@ -85,23 +94,48 @@ export function biasFor(model: Model, keys: string[]) {
     Object.entries(model).map(([tag, w]) => [tag, Math.tanh(score(w, keys)) * 2.5]),
   );
 }
+// 反馈或展示前冻结两份预测：不随之后的模型更新而改变。
+export function freezeForSong(song: Song, now = Date.now()): FrozenPrediction {
+  const r = song.moodSuggestion;
+  const baseline = r?.baseline ?? song.moods;
+  let personal: string[];
+  if (r?.baseScores) {
+    const scores = new Map(Object.entries(r.baseScores));
+    for (const [tag, delta] of Object.entries(preference(song, baseline)))
+      scores.set(tag, (scores.get(tag) ?? 0) + delta);
+    personal = topTags(scores);
+  } else personal = r?.tags ?? song.moods;
+  return {
+    baseline: [...baseline],
+    personal: [...personal],
+    at: now,
+    rules: RULES_VERSION,
+    model: useLearning.getState().examples.length,
+  };
+}
 export function recordFeedback(
   song: Song,
   actual: string[],
   manual: boolean,
   independent = false,
 ) {
-  const { enabled, examples } = useLearning.getState();
+  const { enabled, examples, pending } = useLearning.getState();
   if (!enabled) return;
   const r = song.moodSuggestion;
-  const baseline = r?.baseline ?? song.moods;
-  const prior = r?.hybrid ?? r?.baseline;
+  const now = Date.now();
+  // 听后标注用卡片展示前冻结的快照；采纳/修改用建议生成时冻结的快照。
+  const frozen = independent ? pending?.[song.id] : r?.frozen;
+  const baseline = frozen?.baseline ?? r?.baseline ?? song.moods;
+  const prior = frozen?.baseline ?? r?.hybrid ?? r?.baseline;
   const scores = new Map(Object.entries(r?.baseScores ?? {}));
-  if (independent && r?.baseScores)
+  if (!frozen && independent && r?.baseScores)
     for (const [tag, delta] of Object.entries(preference(song, baseline)))
       scores.set(tag, (scores.get(tag) ?? 0) + delta);
-  const prediction =
-    independent && r?.baseScores ? topTags(scores) : (r?.tags ?? song.moods);
+  const prediction = frozen
+    ? frozen.personal
+    : independent && r?.baseScores
+      ? topTags(scores)
+      : (r?.tags ?? song.moods);
   const positive =
     independent || manual
       ? actual
@@ -112,7 +146,7 @@ export function recordFeedback(
     (t) => !actual.includes(t),
   );
   if (!positive.length && !negative.length) return;
-  const example = {
+  const example: Example = {
     id: song.id,
     features: features(song, baseline),
     source: independent
@@ -121,15 +155,28 @@ export function recordFeedback(
         ? ('edit' as const)
         : ('accept' as const),
     weight: independent ? 1 : manual ? 0.9 : 0.6,
-    prior: independent && !r?.baseScores ? undefined : prior,
+    prior: independent && !r?.baseScores && !frozen ? undefined : prior,
     positive,
     negative,
     baseline,
     hybrid: r?.hybrid,
     prediction,
     actual,
+    blind: independent,
+    at: now,
+    ...(frozen ? { frozen, elapsedMs: Math.max(0, now - frozen.at) } : {}),
+    ...(song.moodOrigin === 'batch' ? { batchAdopted: true } : {}),
   };
-  useLearning.setState({ examples: [...examples.slice(-499), example] });
+  let nextPending = pending;
+  if (pending?.[song.id]) {
+    nextPending = { ...pending };
+    delete nextPending[song.id];
+    if (!Object.keys(nextPending).length) nextPending = undefined;
+  }
+  useLearning.setState({
+    examples: [...examples.slice(-499), example],
+    ...(nextPending !== pending ? { pending: nextPending } : {}),
+  });
 }
 export function f1(tags: string[], actual: string[]) {
   return (

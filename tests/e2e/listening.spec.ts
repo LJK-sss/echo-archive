@@ -46,6 +46,9 @@ async function learning(page: Page) {
       examples: state.examples.length,
       reminders: state.reminders,
       askStats: state.askStats,
+      lastFrozen: state.examples.length
+        ? state.examples[state.examples.length - 1].frozen
+        : undefined,
     };
   });
 }
@@ -90,6 +93,11 @@ test('听满五成后自主标注，跳进度不触发，保存并刷新保留',
   const after = await learning(page);
   expect(after.examples).toBe(1);
   expect(after.askStats).toMatchObject({ shown: 1, modified: 1 });
+  expect(after.lastFrozen).toMatchObject({
+    baseline: ['伤感'],
+    personal: ['轻快'],
+    rules: 'mood-rules-2',
+  });
   expect(
     await page.evaluate(async () => {
       const path = performance
@@ -105,6 +113,8 @@ test('听满五成后自主标注，跳进度不触发，保存并刷新保留',
   await expect(page.getByText('样本还少（只有 1 次）')).toBeVisible();
   await expect(page.getByText('最近变化 · 最近 1 条 / 共 1 条反馈')).toBeVisible();
   await expect(page.getByText(/预测 轻快 → 你的选择 伤感/)).toBeVisible();
+  await expect(page.getByText('独立评估 · 反馈前冻结预测')).toBeVisible();
+  await expect(page.getByText(/盲测可配对 1 首/)).toBeVisible();
 });
 test('跳过、关闭提醒只记次数，保存后可撤销恢复', async ({ page }) => {
   await page.goto('/');

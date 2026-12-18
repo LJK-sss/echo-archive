@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { X } from 'lucide-react';
-import { useLearning, recordFeedback } from '../../services/learning';
+import { useLearning, recordFeedback, freezeForSong } from '../../services/learning';
 import {
   askEligible,
   askReason,
@@ -40,6 +40,13 @@ export function ListeningFeedback({
   const [saved, setSaved] = useState<Saved | null>(null);
   const song = useMusicStore((s) => (id ? s.songs.find((t) => t.id === id) : undefined));
   const reminders = useLearning((s) => s.reminders);
+  function clearFreeze(songId: string) {
+    const cur = useLearning.getState();
+    if (!cur.pending?.[songId]) return;
+    const next = { ...cur.pending };
+    delete next[songId];
+    useLearning.setState({ pending: Object.keys(next).length ? next : undefined });
+  }
   useEffect(() => {
     const el = audio.current;
     if (!el) return;
@@ -81,8 +88,10 @@ export function ListeningFeedback({
       sessionStorage.setItem('echo-asks', String(count + 1));
       sessionStorage.setItem('echo-asked-at', String(now));
       recordAsk('shown', current, now);
+      const fresh = useLearning.getState();
       useLearning.setState({
-        snoozed: { ...state.snoozed, [current.id]: now + 7 * 86400000 },
+        snoozed: { ...fresh.snoozed, [current.id]: now + 7 * 86400000 },
+        pending: { ...fresh.pending, [current.id]: freezeForSong(current, now) },
       });
       pick([]);
       input('');
@@ -101,6 +110,7 @@ export function ListeningFeedback({
     if (!id) return;
     const t = setTimeout(() => {
       recordAsk('skipped');
+      clearFreeze(id);
       show('');
     }, 45000);
     return () => clearTimeout(t);
@@ -210,6 +220,7 @@ export function ListeningFeedback({
           className="rounded-full p-2 hover:bg-slate-400/20"
           onClick={() => {
             recordAsk('skipped');
+            clearFreeze(id);
             show('');
           }}
         >
@@ -250,6 +261,7 @@ export function ListeningFeedback({
           className="p-2 text-xs opacity-80"
           onClick={() => {
             recordAsk('dismissed');
+            clearFreeze(id);
             useLearning.setState({ reminders: false });
             show('');
             useMusicStore.getState().showToast('success', '已关闭，可在统计页重新开启');

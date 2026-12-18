@@ -286,6 +286,8 @@ export function example(
     baseline,
     hybrid,
     prediction: hybrid,
+    blind: false,
+    at: Date.now(),
   };
 }
 export function report(rows: Row[], weak: boolean, group: number) {

@@ -1,4 +1,5 @@
 import { moods } from '../modules/library/metadata';
+import type { FrozenPrediction } from '../services/evaluation';
 
 export interface MoodResult {
   baseScores?: Record<string, number>;
@@ -9,6 +10,8 @@ export interface MoodResult {
   tags: string[];
   evidence: string[];
   source: 'local' | 'hybrid' | 'fallback';
+  /** 建议生成时冻结的基础/个性化预测（含时间与模型版本） */
+  frozen?: FrozenPrediction;
 }
 
 const keywords: Record<string, RegExp> = {

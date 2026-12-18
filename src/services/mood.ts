@@ -1,4 +1,5 @@
-import { preference, recordFeedback } from './learning';
+import { preference, recordFeedback, useLearning } from './learning';
+import { RULES_VERSION, type FrozenPrediction } from './evaluation';
 import { create } from 'zustand';
 import { useMusicStore } from '../store/useMusicStore';
 import { readAudioTags } from '../utils/audioTags';
@@ -98,7 +99,14 @@ async function analyze(song: Song, enhance: boolean): Promise<MoodResult> {
   const bpm = song.bpm || audio?.bpm;
   const bias = preference({ ...song, bpm }, baseline);
   const { tags, evidence } = rankMoods(text, audio, [], bias);
-  const local = { tags, evidence, baseline, bpm, baseScores };
+  const frozen: FrozenPrediction = {
+    baseline: [...baseline],
+    personal: [...tags],
+    at: Date.now(),
+    rules: RULES_VERSION,
+    model: useLearning.getState().examples.length,
+  };
+  const local = { tags, evidence, baseline, bpm, baseScores, frozen };
   if (enhance) {
     try {
       const res = await fetch('/api/mood', {
@@ -120,12 +128,14 @@ async function analyze(song: Song, enhance: boolean): Promise<MoodResult> {
         !data.every((tag) => moods.includes(tag))
       )
         throw Error();
+      const combined = rankMoods(text, audio, data, bias);
       return {
-        ...rankMoods(text, audio, data, bias),
+        ...combined,
         baseline,
         bpm,
         hybrid: rankMoods(text, audio, data).tags,
         baseScores: rankMoods(text, audio, data).scores,
+        frozen: { ...frozen, personal: [...combined.tags] },
         source: 'hybrid',
       };
     } catch {

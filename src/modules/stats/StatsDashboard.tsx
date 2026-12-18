@@ -1,4 +1,5 @@
 import { LearningReport } from './LearningReport';
+import { EvaluationReport } from './EvaluationReport';
 import { scenes } from '../library/metadata';
 import { useMusicStore } from '../../store/useMusicStore';
 import { Disc3, Headphones, Mic2, ListChecks } from 'lucide-react';
@@ -156,6 +157,7 @@ export function StatsDashboard() {
         <Ranking title="曲风分布" rows={count(songs.flatMap((s) => s.genres ?? []))} />
       </div>
       <LearningReport />
+      <EvaluationReport />
     </section>
   );
 }
