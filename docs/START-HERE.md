@@ -154,4 +154,12 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 - `learning.ts`：`freezeForSong` 在听后卡片展示时冻结两份预测存入 `useLearning.pending`；`recordFeedback` 优先使用冻结快照并写入 `Example.frozen/blind/elapsedMs/batchAdopted/at`，保存后清除 pending；`analyze` 在生成建议时写入 `moodSuggestion.frozen`；整理面板示例补 `blind:false` 与时间。旧数据无快照仍可记，但标为“未冻结”不进配对。
 - 新增 `src/modules/stats/EvaluationReport.tsx` 挂在统计页：盲测配对与排除说明、采纳/修改/批量单列为非盲、样本 <5 只记数、关闭本地学习回基线的提示与排查顺序（覆盖→词表→阈值→模型偏差）。
 - 单测 `src/tests/unit/evaluation.test.ts` 3 条；e2e `listening.spec.ts` 断言冻结快照与统计页独立评估区块。回归：typecheck、ESLint、74 条 Vitest、23 条 Chrome Playwright（串行）、构建（dist/merged-preview）通过。未推送、未部署。详见 [独立评估](独立评估.md)。
-- 剩余：2.4 真实用户冒烟测试（需用户本人操作）；3.5 课程和面试材料（acu-log、project-report、ADR 审校）。
+- 剩余：2.4 真实用户冒烟测试（需用户本人操作）；3.5 课程和面试材料见下一轮。
+
+## 2026-12-18 第十一轮：NEXT 3.5 课程与面试材料
+
+- `docs/acu-log.md`：补全旧的 ACU-03（LRC 偏移钳制与校验）、ACU-04（搜索严格/模糊与空状态）；新增 ACU-07（语种/纯音乐可信度）、ACU-08（反馈成本控制）、ACU-09（反馈前冻结与评估偏差）。
+- `docs/project-report.md`：更新成员 B 交付清单、当前可追溯的测试数字（14 个 Vitest 文件 74 条、23 条 Playwright 串行、typecheck/lint/build 通过）、成员 B 的反思与失败修正（演示曲漏弹卡片、快进不计门槛、事后重算偏差）。
+- 新增 `docs/adr/ADR-003-personalization-and-evaluation.md`：本地轻量学习、选择性提问与反馈前冻结评估的方案对比、决定与约束。
+- 本轮为文档改动，不改运行时代码；测试数字沿用上一轮实测，未新增功能。未推送、未部署。
+- 计划内仅剩 2.4 真实用户低负担冒烟测试，需要用户本人操作（实际听满五成、保存一条自选标签、确认重开保留、关闭偏好不再训练、390px 与桌面）。
