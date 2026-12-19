@@ -44,19 +44,27 @@ export function LearningReport() {
           听后提醒
         </label>
         {reminders !== false && (
-          <select
+          <div
+            role="group"
             aria-label="听后提醒频率"
-            className="rounded-lg bg-slate-500/15 p-2"
-            value={reminderMode ?? 'each'}
-            onChange={(e) =>
-              useLearning.setState({
-                reminderMode: e.target.value === 'sample' ? 'sample' : 'each',
-              })
-            }
+            className="inline-flex gap-1 rounded-xl border border-slate-400/40 bg-slate-500/10 p-1"
           >
-            <option value="each">逐首提醒</option>
-            <option value="sample">智能抽样</option>
-          </select>
+            {(['each', 'sample'] as const).map((mode) => {
+              const active = (reminderMode ?? 'each') === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={active}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg px-3 font-semibold transition hover:bg-slate-400/20 aria-pressed:bg-indigo-700 aria-pressed:text-white focus-visible:outline-offset-2"
+                  onClick={() => useLearning.setState({ reminderMode: mode })}
+                >
+                  {active && <span aria-hidden="true">✓</span>}
+                  {mode === 'each' ? '逐首提醒' : '智能抽样'}
+                </button>
+              );
+            })}
+          </div>
         )}
         <label className="flex items-center gap-2">
           <input

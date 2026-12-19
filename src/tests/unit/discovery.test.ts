@@ -69,3 +69,21 @@ it('区分曲风别名、英文词内片段及含有指令的完整歌名', () =
   expect(ids('别问')).toEqual(['0']);
   expect(ids('钢琴')).toEqual(['3']);
 });
+
+it('写作业优先专注，无直接匹配才回退，保留排除条件', () => {
+  const base = { ...MOCK_SONGS[0], language: '国语', vocal: '有词' as const };
+  const tracks = [
+    { ...base, id: 'calm', moods: ['平静'] },
+    { ...base, id: 'loud', moods: ['燃系'], vocal: '纯音乐' as const },
+    { ...base, id: 'instrument', moods: [], vocal: '纯音乐' as const },
+  ];
+  const query = '来些适合我写作业的歌';
+  expect(
+    retrieve(query, [...tracks, { ...base, id: 'study', moods: ['专注'] }]).map(
+      (r) => r.song.id,
+    ),
+  ).toEqual(['study']);
+  expect(retrieve(query, tracks).map((r) => r.song.id)).toEqual(['calm', 'instrument']);
+  expect(retrieve('刷题，不要纯音乐', tracks).map((r) => r.song.id)).toEqual(['calm']);
+  expect(retrieve('写作业的日语歌', tracks)).toEqual([]);
+});

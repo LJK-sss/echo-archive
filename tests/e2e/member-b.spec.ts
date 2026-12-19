@@ -446,3 +446,22 @@ test('手机批量无词导入可展开提示并关闭', async ({ page }) => {
   await page.getByLabel('关闭提示').click();
   await expect(summary).toHaveCount(0);
 });
+
+test('作业场景本地点歌和听后频率切换', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'AI 点歌', exact: true }).click();
+  await page.getByLabel('点歌描述').fill('来些适合我写作业的歌');
+  await page.getByText('本地点歌').click();
+  await expect(page.locator('main strong').first()).toBeVisible();
+  await page.getByRole('button', { name: /数据统计/ }).click();
+  const group = page.getByRole('group', { name: '听后提醒频率' });
+  await expect(group.getByRole('button', { name: '逐首提醒' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await group.getByRole('button', { name: '智能抽样' }).click();
+  await expect(group.getByRole('button', { name: '智能抽样' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});

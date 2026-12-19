@@ -88,6 +88,8 @@ export function retrieve(prompt: string, songs: Song[]) {
     .filter((s) => s.artist !== '未知歌手' && positive.includes(s.artist.toLowerCase()))
     .map((s) => s.artist);
   const terms = positive.split(/[，。\s,]+/).filter(Boolean);
+  const focus = intent.matchedMoods.includes('专注');
+  const alternatives: { song: Song; reason: string; score: number }[] = [];
   const results = [];
   const { enabled, plays } = useLearning.getState();
   for (const song of songs) {
@@ -120,6 +122,20 @@ export function retrieve(prompt: string, songs: Song[]) {
     if (genres.length && !genres.some((g) => song.genres?.includes(g))) continue;
     if (artists.length && !artists.includes(song.artist)) continue;
     const matches = [...wanted].filter((t) => tags.has(t));
+    if (focus && !song.moods.includes('专注')) {
+      const clues = [
+        song.moods.includes('平静') ? '平静' : '',
+        song.vocal === '纯音乐' ? '纯音乐' : '',
+      ].filter(Boolean);
+      if (clues.length && !song.moods.some((m) => ['燃系', '紧张'].includes(m))) {
+        alternatives.push({
+          song,
+          score: clues.length,
+          reason: ['相近推荐', ...clues, song.artist].join(' · '),
+        });
+      }
+      continue;
+    }
     const direct =
       positive.includes(song.title.toLowerCase()) ||
       terms.some((term) =>
@@ -154,5 +170,7 @@ export function retrieve(prompt: string, songs: Song[]) {
       matches.reduce((n, t) => n + (bias[t] ?? 0) * 0.2, 0);
     results.push({ song, reason, score });
   }
-  return results.sort((a, b) => b.score - a.score).slice(0, 10);
+  return (results.length ? results : alternatives)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 10);
 }
