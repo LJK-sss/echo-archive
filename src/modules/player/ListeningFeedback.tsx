@@ -36,7 +36,7 @@ export function ListeningFeedback({
   audio: RefObject<HTMLAudioElement | null>;
 }) {
   const [id, show] = useState('');
-  const [reason, setReason] = useState<AskReason>('sample');
+  const [reason, setReason] = useState<AskReason | 'each'>('sample');
   const [chosen, pick] = useState<string[]>([]);
   const [draft, input] = useState('');
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -72,23 +72,54 @@ export function ListeningFeedback({
         useLearning.setState({
           plays: { ...state.plays, [current.id]: (state.plays?.[current.id] ?? 0) + 1 },
         });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['open'],
+      });
+      waiting = current.id;
+      retry();
+    }
+    let waiting = '';
+    function retry() {
+      if (
+        !waiting ||
+        document.hidden ||
+        document.querySelector('dialog[open],[data-listening]')
+      )
+        return;
+      const current = useMusicStore.getState().songs.find((s) => s.id === waiting);
+      observer.disconnect();
+      waiting = '';
+      const state = useLearning.getState();
       const now = Date.now();
       if (
+        !current ||
         state.reminders === false ||
-        document.querySelector('dialog[open],[data-listening]') ||
-        document.hidden
+        !askEligible(current, state.snoozed, now)
       )
         return;
+      const sampled = state.reminderMode === 'sample';
       const count = Number(sessionStorage.getItem('echo-asks') || 0);
       if (
-        count >= 3 ||
-        now - Number(sessionStorage.getItem('echo-asked-at') || 0) < 300000
+        sampled &&
+        (count >= 3 ||
+          now - Number(sessionStorage.getItem('echo-asked-at') || 0) < 300000)
       )
         return;
-      const why = askReason(current, state.askStats, now, state.snoozed);
+      let why: AskReason | 'each' = askReason(
+        current,
+        state.askStats,
+        now,
+        state.snoozed,
+      );
+      if (!sampled && why !== 'divergence' && why !== 'first') why = 'each';
       if (why === 'none') return;
-      sessionStorage.setItem('echo-asks', String(count + 1));
-      sessionStorage.setItem('echo-asked-at', String(now));
+      if (sampled) {
+        sessionStorage.setItem('echo-asks', String(count + 1));
+        sessionStorage.setItem('echo-asked-at', String(now));
+      }
       recordAsk('shown', current, now);
       const fresh = useLearning.getState();
       useLearning.setState({
@@ -101,9 +132,14 @@ export function ListeningFeedback({
       setSaved(null);
       show(current.id);
     }
+    // React may unmount a modal without dispatching its native close event.
+    const observer = new MutationObserver(retry);
+    document.addEventListener('visibilitychange', retry);
     el.addEventListener('loadstart', reset);
     el.addEventListener('timeupdate', tick);
     return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', retry);
       el.removeEventListener('loadstart', reset);
       el.removeEventListener('timeupdate', tick);
     };
@@ -263,8 +299,10 @@ export function ListeningFeedback({
         {reason === 'divergence'
           ? '基础建议与个性化建议不一致，所以优先问你'
           : reason === 'first'
-            ? '已听过半，首次邀请你标注。之后只在分歧大或少量抽样时出现'
-            : '随机抽样：只问少量歌曲，不会逐首追问'}
+            ? '已听过半，首次邀请你标注。可在统计页调整提醒频率'
+            : reason === 'each'
+              ? '已听过半，这首歌还没有人工标注'
+              : '随机抽样：只问少量歌曲，不会逐首追问'}
       </p>
       <div className="flex flex-wrap gap-2">
         {moods.map((t) => (

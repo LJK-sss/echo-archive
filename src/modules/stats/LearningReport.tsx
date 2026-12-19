@@ -10,7 +10,7 @@ const SOURCE_LABEL: Record<NonNullable<Example['source']>, string> = {
 };
 
 export function LearningReport() {
-  const { enabled, examples, reminders, plays, askStats } = useLearning();
+  const { enabled, examples, reminders, reminderMode, plays, askStats } = useLearning();
   const songs = useMusicStore((s) => s.songs);
   const titleOf = (id: string) => songs.find((s) => s.id === id)?.title ?? '已移除的歌曲';
   const ask = { ...EMPTY_ASK_STATS, ...(askStats ?? {}) };
@@ -43,6 +43,21 @@ export function LearningReport() {
           />
           听后提醒
         </label>
+        {reminders !== false && (
+          <select
+            aria-label="听后提醒频率"
+            className="rounded-lg bg-slate-500/15 p-2"
+            value={reminderMode ?? 'each'}
+            onChange={(e) =>
+              useLearning.setState({
+                reminderMode: e.target.value === 'sample' ? 'sample' : 'each',
+              })
+            }
+          >
+            <option value="each">逐首提醒</option>
+            <option value="sample">智能抽样</option>
+          </select>
+        )}
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -83,8 +98,11 @@ export function LearningReport() {
         </p>
       ) : null}
       <p className="text-xs opacity-75">
-        只在本机汇总计数，不保存歌词内容。优先询问基础建议与个性化建议不一致的歌曲，另保留约四分之一随机抽样；最近
-        12 小时问过的歌手或曲风会先跳过。
+        实际听满一半才提醒，拖动跳过不计。人工标注过的歌和实验保留组不问，同一首 7
+        天内不重复。后台或弹窗打开时暂缓，只保留最近一首。
+        {reminderMode === 'sample'
+          ? '智能抽样优先询问分歧大的歌曲，其余约抽取四分之一。12 小时内避开相同歌手或曲风，每次至少间隔 5 分钟，每个标签页最多 3 次。'
+          : '逐首提醒包括批量采纳过的歌曲。'}
       </p>
       <h4 className="font-semibold">
         最近变化 · 最近 {recent.length} 条 / 共 {examples.length} 条反馈

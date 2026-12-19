@@ -4,14 +4,28 @@ import { IconButton } from '../IconButton';
 import { recommend, updateMood, useMoodJobs } from '../../services/mood';
 import { useMusicStore } from '../../store/useMusicStore';
 import type { Song } from '../../types/music';
+import { flushStorage } from '../../services/archiveStorage';
 import { moods } from './metadata';
 
-function MoodRow({ song, busy }: { song: Song; busy: boolean }) {
+function defaults(song: Song) {
+  return (
+    song.moodSuggestion?.tags.filter((t) => song.autoMoods || !song.moods.includes(t)) ??
+    []
+  );
+}
+function MoodRow({
+  song,
+  busy,
+  chosen,
+  setChosen,
+}: {
+  song: Song;
+  busy: boolean;
+  chosen: string[];
+  setChosen: (tags: string[]) => void;
+}) {
   const result = song.moodSuggestion;
   const fixed = song.autoMoods ? [] : song.moods;
-  const [chosen, setChosen] = useState(
-    () => result?.tags.filter((t) => !fixed.includes(t)) ?? [],
-  );
   const [editing, setEditing] = useState(false);
   const options = editing ? moods : (result?.tags ?? []);
   return (
@@ -132,11 +146,65 @@ export function MoodReview({ ids, close }: { ids: string[]; close: () => void })
       .catch(() => undefined);
   }, []);
   const pending = songs.filter((s) => busy.includes(s.id)).length;
+  const [choices, choose] = useState(
+    new Map<string, { result: Song['moodSuggestion']; tags: string[] }>(),
+  );
+  const selection = (song: Song) => {
+    const item = choices.get(song.id);
+    return item && item.result === song.moodSuggestion ? item.tags : defaults(song);
+  };
+  const ready = songs.filter(
+    (song) =>
+      song.moodSuggestion &&
+      selection(song).length &&
+      (song.moodOrigin === 'batch' ||
+        (!song.moodOrigin &&
+          (song.autoMoods || (!song.moods.length && song.autoMoods !== false)))),
+  );
+  const [saving, save] = useState(false);
+  const [notice, notify] = useState('');
+  async function acceptAll() {
+    if (pending || saving || !ready.length) return;
+    save(true);
+    const updates = new Map(
+      ready.map((song) => [
+        song,
+        {
+          ...song,
+          moods: [
+            ...new Set([...(song.autoMoods ? [] : song.moods), ...selection(song)]),
+          ],
+          autoMoods: false,
+          moodOrigin: 'batch' as const,
+          moodSuggestion: null,
+        },
+      ]),
+    );
+    function replace(map: Map<Song, Song>) {
+      useMusicStore.setState((state) => ({
+        songs: state.songs.map((s) => map.get(s) ?? s),
+        currentSong: state.currentSong
+          ? (map.get(state.currentSong) ?? state.currentSong)
+          : null,
+      }));
+    }
+    replace(updates);
+    try {
+      await flushStorage();
+      notify('已采纳 ' + ready.length + ' 首，保留人工标注');
+      choose(new Map());
+    } catch {
+      replace(new Map([...updates].map(([old, next]) => [next, old])));
+      notify('保存失败，请重试');
+    } finally {
+      save(false);
+    }
+  }
   return (
     <dialog
       ref={dialog}
       aria-label="情绪推荐"
-      onCancel={close}
+      onCancel={(e) => (saving ? e.preventDefault() : close())}
       className="glass-modal m-auto max-h-[88dvh] w-[min(92vw,36rem)] rounded-3xl text-sm text-inherit backdrop:bg-black/60"
     >
       <div className="flex max-h-[88dvh] flex-col">
@@ -144,21 +212,21 @@ export function MoodReview({ ids, close }: { ids: string[]; close: () => void })
           <div className="flex items-center gap-2">
             <Sparkles className="accent-text" size={20} />
             <h2 className="mr-auto text-lg font-bold">情绪推荐</h2>
-            <IconButton label="关闭情绪推荐" icon={X} onClick={close} />
+            <IconButton disabled={saving} label="关闭情绪推荐" icon={X} onClick={close} />
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="mr-auto">
               {songs.length} 首 · {pending ? pending + ' 首分析中' : '本地优先'}
             </span>
             <button
-              disabled={!!pending}
+              disabled={saving || !!pending}
               className="rounded-full bg-slate-400/15 px-3 py-2 disabled:opacity-50"
               onClick={() => recommend(ids)}
             >
               本地分析
             </button>
             <button
-              disabled={!api || !!pending}
+              disabled={saving || !api || !!pending}
               className="accent-btn rounded-full px-3 py-2 text-white disabled:opacity-50"
               onClick={() => {
                 if (
@@ -178,13 +246,33 @@ export function MoodReview({ ids, close }: { ids: string[]; close: () => void })
             >
               {api ? '模型增强' : '模型未配置'}
             </button>
+            {songs.length > 1 && (
+              <button
+                disabled={saving || !!pending || !ready.length}
+                className="accent-btn rounded-full px-3 py-2 text-white disabled:opacity-50"
+                onClick={acceptAll}
+              >
+                {saving ? '保存中…' : '一键采纳（' + ready.length + '）'}
+              </button>
+            )}
           </div>
+          {songs.length > 1 && (
+            <p role="status" className="text-xs opacity-80">
+              {notice || '仅采纳已勾选的建议，跳过人工标注和无建议的歌曲'}
+            </p>
+          )}
         </header>
         <div className="space-y-3 overflow-y-auto p-4">
           {songs.map((song) => (
             <MoodRow
               key={song.id + JSON.stringify(song.moodSuggestion) + busy.includes(song.id)}
               song={song}
+              chosen={selection(song)}
+              setChosen={(tags) =>
+                choose((prev) =>
+                  new Map(prev).set(song.id, { result: song.moodSuggestion, tags }),
+                )
+              }
               busy={busy.includes(song.id)}
             />
           ))}

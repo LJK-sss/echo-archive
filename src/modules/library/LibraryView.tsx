@@ -806,59 +806,63 @@ export function LibraryView() {
                             {columns[k](song)}
                           </span>
                         ))}
-                        <div
-                          data-row-actions
-                          className="col-span-3 flex cursor-default items-center justify-end xl:col-auto"
-                        >
-                          <IconButton
-                            icon={Sparkles}
-                            label={'情绪推荐 ' + song.title}
-                            onClick={() => review([song])}
-                          />
-                          <IconButton
-                            icon={Pencil}
-                            label="编辑歌曲信息"
-                            onClick={() => setEditing(song)}
-                          />
-
-                          <IconButton
-                            icon={FilePenLine}
-                            label="校对歌词"
-                            onClick={() => store.openLyricsModal(song.id)}
-                          />
-                          <IconButton
-                            icon={Trash2}
-                            danger
-                            disabled={removing}
-                            label="移出曲库"
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  '将《' +
-                                    song.title +
-                                    '》移出曲库和队列？本地音频和歌词文件会保留。',
-                                )
-                              )
-                                void store.removeSongFromLibrary(song.id);
-                            }}
-                          />
-                          <button
-                            type="button"
-                            aria-label={
-                              store.queue.includes(song.id) ? '已入队' : '加入队列'
-                            }
-                            title={store.queue.includes(song.id) ? '已入队' : '加入队列'}
-                            disabled={store.queue.includes(song.id)}
-                            onClick={() => store.addToQueue(song.id)}
-                            className="accent-text accent-soft-bg ml-1 flex h-11 w-11 items-center justify-center rounded-full transition hover:brightness-125 disabled:opacity-50"
+                        {!allSelected && (
+                          <div
+                            data-row-actions
+                            className="col-span-3 flex cursor-default items-center justify-end xl:col-auto"
                           >
-                            {store.queue.includes(song.id) ? (
-                              <Check size={21} />
-                            ) : (
-                              <ListPlus size={24} />
-                            )}
-                          </button>
-                        </div>
+                            <IconButton
+                              icon={Sparkles}
+                              label={'情绪推荐 ' + song.title}
+                              onClick={() => review([song])}
+                            />
+                            <IconButton
+                              icon={Pencil}
+                              label="编辑歌曲信息"
+                              onClick={() => setEditing(song)}
+                            />
+
+                            <IconButton
+                              icon={FilePenLine}
+                              label="校对歌词"
+                              onClick={() => store.openLyricsModal(song.id)}
+                            />
+                            <IconButton
+                              icon={Trash2}
+                              danger
+                              disabled={removing}
+                              label="移出曲库"
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    '将《' +
+                                      song.title +
+                                      '》移出曲库和队列？本地音频和歌词文件会保留。',
+                                  )
+                                )
+                                  void store.removeSongFromLibrary(song.id);
+                              }}
+                            />
+                            <button
+                              type="button"
+                              aria-label={
+                                store.queue.includes(song.id) ? '已入队' : '加入队列'
+                              }
+                              title={
+                                store.queue.includes(song.id) ? '已入队' : '加入队列'
+                              }
+                              disabled={store.queue.includes(song.id)}
+                              onClick={() => store.addToQueue(song.id)}
+                              className="accent-text accent-soft-bg ml-1 flex h-11 w-11 items-center justify-center rounded-full transition hover:brightness-125 disabled:opacity-50"
+                            >
+                              {store.queue.includes(song.id) ? (
+                                <Check size={21} />
+                              ) : (
+                                <ListPlus size={24} />
+                              )}
+                            </button>
+                          </div>
+                        )}
                       </li>
                     );
                   })}

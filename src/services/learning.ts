@@ -30,6 +30,7 @@ export type Example = {
 type Model = Record<string, Record<string, number>>;
 type Learning = {
   reminders?: boolean;
+  reminderMode?: 'each' | 'sample';
   snoozed?: Record<string, number>;
   plays?: Record<string, number>;
   askStats?: AskStats;

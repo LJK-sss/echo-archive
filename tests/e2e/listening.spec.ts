@@ -335,3 +335,59 @@ test('写入失败不会显示保存成功', async ({ page }) => {
   await expect(page.getByText(/标注未能完整写入/)).toBeVisible();
   await expect(card.getByText('已保存听后标注')).toHaveCount(0);
 });
+
+test('推荐窗口挡住听后卡片时延后显示，逐首模式不限抽样次数', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('main li');
+  await page.evaluate(() => {
+    sessionStorage.setItem('echo-asks', '3');
+    const dialog = document.createElement('dialog');
+    dialog.id = 'blocker';
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+  await arm(page, 65);
+  const card = page.getByLabel('听后标注');
+  await expect(card).toHaveCount(0);
+  await page.locator('#blocker').evaluate((el) => el.remove());
+  await expect(card).toBeVisible();
+  expect((await learning(page)).askStats.shown).toBe(1);
+});
+test('全选收起行按钮，一键采纳保留手工标签和取消勾选，刷新后仍有效', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForSelector('main li');
+  await page.evaluate(async () => {
+    const path = performance
+      .getEntriesByType('resource')
+      .find((x) => x.name.includes('/src/store/useMusicStore.ts'))!.name;
+    const store = (await import(path)).useMusicStore;
+    const songs = store.getState().songs.map((s: object, i: number) => ({
+      ...s,
+      autoMoods: i !== 0 && i !== 3,
+      moodOrigin: i === 0 ? 'edit' : i === 3 ? 'batch' : undefined,
+      moods: ['平静'],
+      moodSuggestion: { tags: ['轻快', '怀旧'], source: 'local', evidence: [] },
+    }));
+    store.setState({ songs });
+  });
+  await page.getByLabel('全选当前结果').check();
+  await expect(page.locator('[data-row-actions]')).toHaveCount(0);
+  await page.getByLabel('批量推荐情绪').click();
+  const modal = page.getByRole('dialog', { name: '情绪推荐' });
+  const row = modal.locator('article').nth(1);
+  await row.getByRole('button', { name: '怀旧', exact: true }).click();
+  await modal.getByRole('button', { name: /一键采纳/ }).click();
+  await expect(modal.getByText(/已采纳 .*首/)).toBeVisible();
+  await page.reload();
+  await page.waitForSelector('main li');
+  const songs = await page.evaluate(async () => {
+    const path = performance
+      .getEntriesByType('resource')
+      .find((x) => x.name.includes('/src/store/useMusicStore.ts'))!.name;
+    return (await import(path)).useMusicStore.getState().songs;
+  });
+  expect(songs[0]).toMatchObject({ moods: ['平静'], moodOrigin: 'edit' });
+  expect(songs[1]).toMatchObject({ moods: ['轻快'], moodOrigin: 'batch' });
+  expect(songs[2]).toMatchObject({ moods: ['轻快', '怀旧'], moodOrigin: 'batch' });
+  expect(songs[3].moods).toEqual(['平静', '轻快', '怀旧']);
+});
