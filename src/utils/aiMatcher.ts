@@ -6,7 +6,7 @@ const LANGUAGE_SYNONYMS: Record<LanguageTag, string[]> = {
   日语: ['日语', '日文', '日本', 'jpop', '二次元'],
   英语: ['英语', '英文', '欧美'],
   粤语: ['粤语', '广东话', '港风', '香港'],
-  纯音乐: ['纯音乐', '无词', 'bgm', 'lofi', 'lo-fi', '钢琴', '轻音乐'],
+  纯音乐: ['纯音乐', '无词', '无人声', '器乐'],
 };
 
 const MOOD_SYNONYMS: Record<MoodTag, string[]> = {

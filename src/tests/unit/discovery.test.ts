@@ -49,3 +49,23 @@ it('按人声匹配纯音乐，排除语言和曲风别名，不把未知人声�
   expect(ids('不要纯音乐')).toEqual(['e', 'u']);
   expect(ids('排除 Blues')).not.toContain('u');
 });
+it('区分曲风别名、英文词内片段及含有指令的完整歌名', () => {
+  const tracks = ['R&B', '蓝调', '配乐', '钢琴'].map((genre, i) => ({
+    ...MOCK_SONGS[0],
+    id: String(i),
+    genres: [genre],
+    title: ['别问', 'Lost Stars', '配乐集', '钢琴恋曲'][i],
+    vocal: '有词' as const,
+  }));
+  const ids = (query: string) =>
+    retrieve(query, tracks)
+      .map((r) => r.song.id)
+      .sort();
+  expect(ids('Rhythm and Blues')).toEqual(['0']);
+  expect(ids('节奏布鲁斯')).toEqual(['0']);
+  expect(ids('不要 rhythm and blues')).toEqual(['1', '2', '3']);
+  expect(ids('Lost')).toEqual(['1']);
+  expect(ids('来点OST')).toEqual(['2']);
+  expect(ids('别问')).toEqual(['0']);
+  expect(ids('钢琴')).toEqual(['3']);
+});
