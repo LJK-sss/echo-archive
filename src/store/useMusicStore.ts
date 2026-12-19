@@ -574,7 +574,8 @@ export const useMusicStore = create<MusicStore>()(
             const editions = detectEditions(song.title, song.album);
             return {
               ...song,
-              ...(song.language === '待补充' || song.languageInferred
+              ...(song.vocal !== '纯音乐' &&
+              (song.language === '待补充' || song.languageInferred)
                 ? detectLanguage('', newLrcRaw, editions)
                 : {}),
               ...(!song.vocal || song.vocal === '未知'

@@ -33,3 +33,19 @@ it('learns positive and negative corrections and honours opt out', () => {
   expect(f1(['轻快', '浪漫'], ['浪漫', '伤感'])).toBe(0.5);
   useLearning.setState({ enabled: true, examples: [] });
 });
+it('按人声匹配纯音乐，排除语言和曲风别名，不把未知人声当作器乐', () => {
+  const base = MOCK_SONGS[0];
+  const tracks = [
+    { ...base, id: 'i', language: '待补充', vocal: '纯音乐' as const, genres: ['古典'] },
+    { ...base, id: 'u', language: '待补充', vocal: '未知' as const, genres: ['蓝调'] },
+    { ...base, id: 'e', language: '英语', vocal: '有词' as const, genres: ['摇滚'] },
+  ];
+  const ids = (query: string) =>
+    retrieve(query, tracks)
+      .map((r) => r.song.id)
+      .sort();
+  expect(ids('想听纯音乐')).toEqual(['i']);
+  expect(ids('不要英文歌')).toEqual(['i', 'u']);
+  expect(ids('不要纯音乐')).toEqual(['e', 'u']);
+  expect(ids('排除 Blues')).not.toContain('u');
+});

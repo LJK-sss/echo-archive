@@ -25,6 +25,8 @@ export function LyricsModal() {
 function LyricsEditor({ song }: { song: Song }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(song.lrcRaw);
+  const [committed, setCommitted] = useState(song.lrcRaw);
+  const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState('');
   const playing = useMusicStore(
     (state) => state.currentSongId === song.id && state.isPlaying,
@@ -65,7 +67,8 @@ function LyricsEditor({ song }: { song: Song }) {
   }
 
   function close() {
-    if (draft !== song.lrcRaw && !window.confirm('关闭并放弃未保存的修改？')) return;
+    if (saving) return;
+    if (draft !== committed && !window.confirm('关闭并放弃未保存的修改？')) return;
     store.closeLyricsModal();
   }
 
@@ -202,7 +205,7 @@ function LyricsEditor({ song }: { song: Song }) {
       <footer className="mt-4 flex flex-wrap items-center justify-end gap-3">
         <div role="status" aria-live="polite" className="mr-auto text-sm">
           {!error &&
-            (draft !== song.lrcRaw
+            (draft !== committed
               ? '有未保存的修改'
               : savedAt && (
                   <span className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300">
@@ -248,21 +251,26 @@ function LyricsEditor({ song }: { song: Song }) {
         <button
           type="button"
           className="accent-btn inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
+          disabled={saving}
           onClick={async () => {
             const valid = getValidDraft();
             if (valid === null) return;
             try {
+              setSaving(true);
               store.updateSongLyrics(song.id, valid);
               setSavedAt('');
               await flushStorage();
+              setCommitted(valid);
               setSavedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
             } catch {
               setSavedAt('');
               setError('保存失败，请检查浏览器存储空间或先导出 LRC。');
+            } finally {
+              setSaving(false);
             }
           }}
         >
-          <Save size={16} /> 保存歌词
+          <Save size={16} /> {saving ? '保存中…' : '保存歌词'}
         </button>
       </footer>
     </dialog>

@@ -39,6 +39,7 @@ export function AiDjPanel() {
     )
       return;
     const request = ++version.current;
+    setRank([]);
     setLoading(true);
     setNotice('');
     try {
@@ -56,9 +57,19 @@ export function AiDjPanel() {
       if (!response.ok) throw Error();
       const data: { index: number; reason: string }[] = await response.json();
       if (!Array.isArray(data) || !data.length) throw Error();
+      if (new Set(data.map((x) => x.index)).size !== data.length) throw Error();
       if (request === version.current) {
         setRank(
-          data.map((item) => ({ id: local[item.index].song.id, reason: item.reason })),
+          data.map((item) => {
+            if (
+              !Number.isInteger(item?.index) ||
+              !local[item.index] ||
+              typeof item.reason !== 'string' ||
+              !item.reason.trim()
+            )
+              throw Error();
+            return { id: local[item.index].song.id, reason: item.reason };
+          }),
         );
         setNotice('已按模型建议排序');
       }

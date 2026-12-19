@@ -407,3 +407,42 @@ test('曲风和年份组合筛选、显示偏好与点歌增强', async ({ page 
     await row.press('Space');
   }
 });
+test('保存失败后关闭仍需确认，取消关闭保留歌词草稿', async ({ page }) => {
+  await page.goto('/');
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: '稻香' })
+    .getByRole('button', { name: '校对歌词' })
+    .click();
+  const editor = page.getByRole('dialog', { name: '歌词工作台' });
+  const draft = editor.getByRole('textbox', { name: 'LRC 歌词' });
+  await draft.fill('[00:01.00]未写入的改词');
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('test', 'QuotaExceededError');
+    };
+  });
+  await editor.getByRole('button', { name: '保存歌词' }).click();
+  await expect(editor.getByRole('alert')).toContainText('保存失败');
+  let message = '';
+  page.once('dialog', async (d) => {
+    message = d.message();
+    await d.dismiss();
+  });
+  await editor.getByRole('button', { name: '关闭' }).click();
+  await expect.poll(() => message).toContain('放弃未保存');
+  await expect(draft).toHaveValue('[00:01.00]未写入的改词');
+});
+test('手机批量无词导入可展开提示并关闭', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page
+    .getByLabel('导入本地音频和同名 LRC')
+    .setInputFiles(['01', '02', '03'].map((i) => 'public/audio/song-' + i + '.wav'));
+  const summary = page.getByText(/导入提示 · 3 条/);
+  await expect(summary).toBeVisible();
+  await summary.click();
+  await expect(page.getByText(/建议同时选择同名/)).toHaveCount(3);
+  await page.getByLabel('关闭提示').click();
+  await expect(summary).toHaveCount(0);
+});

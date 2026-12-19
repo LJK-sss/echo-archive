@@ -3,11 +3,14 @@ import { genreAliases } from '../modules/library/catalog';
 import { parseSceneIntentLocal } from './aiMatcher';
 import { preference, useLearning } from '../services/learning';
 
+function languageOf(song: Song) {
+  return song.vocal === '纯音乐' ? '纯音乐' : song.language;
+}
 function vector(s: Song) {
   return new Set(
     [
       s.artist,
-      s.language,
+      languageOf(s),
       ...s.moods,
       ...(s.genres ?? []),
       ...(s.year ? [Math.floor(s.year / 10) * 10 + '年代'] : []),
@@ -21,10 +24,17 @@ export function retrieve(prompt: string, songs: Song[]) {
   const query = prompt.toLowerCase().trim();
   if (!query) return [];
   const negative =
-    query.match(/(?:不想听|排除|不要|别|不喜欢)[^，。；、,\s]{1,10}/g) ?? [];
+    query.match(/(?:不想听|排除|不要|别|不喜欢)\s*[^，。；、,\s]{1,10}/g) ?? [];
   let positive = query;
   for (const word of negative) positive = positive.replace(word, '');
-  const omit = parseSceneIntentLocal(negative.join(' ')).matchedMoods;
+  const excluded = parseSceneIntentLocal(negative.join(' '));
+  const omit = [
+    ...excluded.matchedMoods,
+    ...excluded.matchedLanguages,
+    ...Object.keys(genreAliases).filter((g) =>
+      negative.some((x) => genreAliases[g].some((a) => x.includes(a))),
+    ),
+  ];
   const intent = parseSceneIntentLocal(positive);
   const knownLanguages = new Set(songs.map((s) => s.language));
   for (const lang of knownLanguages)
@@ -69,7 +79,7 @@ export function retrieve(prompt: string, songs: Song[]) {
       continue;
     if (
       intent.matchedLanguages.length &&
-      !intent.matchedLanguages.includes(song.language)
+      !intent.matchedLanguages.includes(languageOf(song))
     )
       continue;
     if (genres.length && !genres.some((g) => song.genres?.includes(g))) continue;
@@ -82,7 +92,7 @@ export function retrieve(prompt: string, songs: Song[]) {
           t.toLowerCase().includes(term),
         ),
       );
-    const bias = preference(song, song.moods);
+
     const similarityScore = similarity(tags, wanted);
     if (
       !direct &&
@@ -97,10 +107,11 @@ export function retrieve(prompt: string, songs: Song[]) {
       ...new Set([
         ...matches,
         song.artist,
-        song.language,
+        languageOf(song),
         ...(song.year ? [String(song.year)] : []),
       ]),
     ].join(' · ');
+    const bias = preference(song, song.moods);
     const score =
       (direct ? 4 : 0) +
       similarityScore * 5 +

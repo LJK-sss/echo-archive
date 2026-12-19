@@ -81,7 +81,7 @@ export function LibraryView() {
     recommend(items.filter((s) => s.moodSuggestion === undefined).map((s) => s.id));
   }
   const [editing, setEditing] = useState<Song | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<string[]>([]);
   const shortcut =
     store.playlists.find((p) => p.id === store.activeShortcutId) ?? PLAYLIST_SHORTCUTS[0];
   const members = shortcut.songIds ? new Set(shortcut.songIds) : null;
@@ -299,7 +299,7 @@ export function LibraryView() {
                   const files = Array.from(event.currentTarget.files ?? []);
                   event.currentTarget.value = '';
                   if (!files.length) return;
-                  setNotice('');
+                  setNotice([]);
                   setImporting(true);
                   try {
                     const result = await importSongs(files, store.songs);
@@ -307,9 +307,9 @@ export function LibraryView() {
                       store.addImportedSongs(result.songs);
                       reset();
                     }
-                    setNotice(result.warnings.join('；'));
+                    setNotice(result.warnings);
                   } catch {
-                    setNotice('导入失败，请重新选择文件。');
+                    setNotice(['导入失败，请重新选择文件。']);
                   } finally {
                     setImporting(false);
                   }
@@ -318,13 +318,26 @@ export function LibraryView() {
             </label>
           </div>
         </div>
-        {notice && (
+        {notice.length > 0 && (
           <div
             role="alert"
             className="flex w-full items-center justify-between gap-2 rounded-xl bg-amber-400/10 px-3 py-1 text-sm"
           >
-            {notice}
-            <IconButton label="关闭提示" icon={X} onClick={() => setNotice('')} />
+            {notice.length <= 2 ? (
+              <span className="min-w-0 break-words">{notice.join('；')}</span>
+            ) : (
+              <details className="min-w-0 flex-1">
+                <summary className="cursor-pointer py-2 font-medium">
+                  导入提示 · {notice.length} 条，展开查看
+                </summary>
+                <ul className="max-h-40 space-y-2 overflow-auto break-words pb-2">
+                  {notice.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <IconButton label="关闭提示" icon={X} onClick={() => setNotice([])} />
           </div>
         )}
       </header>
