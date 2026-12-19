@@ -465,3 +465,46 @@ test('作业场景本地点歌和听后频率切换', async ({ page }) => {
     'true',
   );
 });
+
+test('模型先理解场景，刷新后记忆复用，修正和新增限制', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/api/dj', async (route) => {
+    const body = route.request().postDataJSON();
+    expect(Object.keys(body).sort()).toEqual(['mode', 'query']);
+    calls++;
+    await route.fulfill({
+      json: {
+        scene: '拼模型',
+        moods: ['怀旧'],
+        exclude: body.query.includes('不要') ? ['国语'] : [],
+      },
+    });
+  });
+  await page.goto('/');
+  async function open() {
+    await page.getByRole('button', { name: 'AI 点歌', exact: true }).first().click();
+  }
+  async function run(q: string) {
+    await page.getByLabel('点歌描述').fill(q);
+    await page.getByLabel('点歌描述').press('Enter');
+    await expect(page.getByText('调整偏好')).toBeVisible();
+  }
+  await open();
+  await run('我在拼模型');
+  await expect(page.locator('main strong').first()).toBeVisible();
+  await page.reload();
+  await open();
+  await run('我在拼模型');
+  expect(calls).toBe(1);
+  await run('推荐适合拼模型的歌');
+  expect(calls).toBe(2);
+  await run('拼模型时听的音乐');
+  expect(calls).toBe(2);
+  await page.getByText('调整偏好').click();
+  await page.getByRole('button', { name: '专注', exact: true }).click();
+  await run('拼模型时听的音乐');
+  await expect(page.getByText('怀旧 · 专注', { exact: true })).toBeVisible();
+  await run('拼模型，不要国语');
+  expect(calls).toBe(3);
+  await expect(page.getByText(/排除国语/)).toBeVisible();
+});

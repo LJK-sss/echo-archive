@@ -1,3 +1,7 @@
+import { describe, parseIntent, type Plan } from '../../utils/djIntent';
+import { recall, remember, clearMemory, findSongs } from '../../services/djMemory';
+import { useLearning } from '../../services/learning';
+import { moods } from '../library/metadata';
 import { Check, ListPlus, Sparkles } from 'lucide-react';
 import { useState, useRef } from 'react';
 import { useMusicStore } from '../../store/useMusicStore';
@@ -14,7 +18,41 @@ export function AiDjPanel() {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const version = useRef(0);
-  const local = retrieve(query, songs);
+  const [plan, setPlan] = useState<Plan>();
+  const [editing, edit] = useState(false);
+  const learning = useLearning((s) => s.enabled);
+  const local = plan ? findSongs(plan, songs) : retrieve(query, songs);
+  async function interpret(force = false) {
+    const text = prompt.trim();
+    if (!text || loading) return;
+    search(text);
+    const id = version.current;
+    const cached = learning && !force ? recall(text) : undefined;
+    if (cached) {
+      setPlan(cached);
+      setNotice('本地记忆 · 未调用模型');
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetch('/api/dj', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'intent', query: text }),
+        signal: AbortSignal.timeout(22000),
+      });
+      if (!response.ok) throw Error();
+      const next = parseIntent(await response.json());
+      if (id !== version.current) return;
+      setPlan(next);
+      const saved = useLearning.getState().enabled && remember(text, next);
+      setNotice('AI 理解 · 本地选歌' + (saved ? ' · 已记住' : ''));
+    } catch {
+      if (id === version.current) setNotice('模型未能解析，已改用本地匹配');
+    } finally {
+      if (id === version.current) setLoading(false);
+    }
+  }
   const ranked = rank.flatMap((r) => {
     const match = local.find((m) => m.song.id === r.id);
     return match ? [{ ...match, reason: r.reason }] : [];
@@ -24,6 +62,8 @@ export function AiDjPanel() {
     ...local.filter((m) => !ranked.some((r) => r.song.id === m.song.id)),
   ];
   function search(text: string) {
+    edit(false);
+    setPlan(undefined);
     version.current++;
     setLoading(false);
     setPrompt(text);
@@ -87,7 +127,7 @@ export function AiDjPanel() {
           className="flex flex-wrap gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            search(prompt);
+            void interpret();
           }}
         >
           <input
@@ -97,6 +137,8 @@ export function AiDjPanel() {
             aria-label="点歌描述"
             placeholder="想听 2000 到 2015 年的国语歌，怀旧一点"
             onChange={(e) => {
+              edit(false);
+              setPlan(undefined);
               version.current++;
               setLoading(false);
               setPrompt(e.target.value);
@@ -105,14 +147,42 @@ export function AiDjPanel() {
             }}
           />
           <button
-            disabled={!prompt.trim()}
-            className="accent-btn rounded-full px-6 py-3 text-sm text-white disabled:opacity-50"
+            type="button"
+            onClick={() => search(prompt)}
+            disabled={!prompt.trim() || loading}
+            className="px-2 text-sm disabled:opacity-50"
           >
             本地点歌
           </button>
+          <button
+            aria-label="提交 AI 点歌"
+            disabled={!prompt.trim() || loading}
+            className="accent-btn rounded-full px-6 py-3 text-sm text-white disabled:opacity-50"
+          >
+            {loading && !rank.length ? '处理中…' : 'AI 点歌'}
+          </button>
         </form>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="mr-auto opacity-80">
+            {learning
+              ? '优先使用本机记忆，未命中时仅发送点歌描述给模型，可能产生费用。'
+              : '本地学习已关闭，AI 点歌每次仅发送描述，可能产生费用。'}
+          </span>
+          <button
+            onClick={() => {
+              if (confirm('清空本机点歌记忆？不会影响曲库和听后标注。')) {
+                const ok = clearMemory();
+                if (ok) search('');
+                else alert('清空失败');
+              }
+            }}
+          >
+            清空点歌记忆
+          </button>
+        </div>
       </div>
-      {query && (
+      {loading && !plan && !notice && <p role="status">处理中…</p>}
+      {query && !loading && (
         <div className="glass-panel rounded-2xl p-5">
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <h3 className="mr-auto font-semibold">
@@ -138,10 +208,56 @@ export function AiDjPanel() {
             )}
           </div>
           <p role="status" className="my-2 text-xs opacity-75">
-            {results.length
-              ? notice || '本地匹配'
-              : '没有匹配曲目，可放宽语种、年份或曲风限制。'}
+            {notice || '本地匹配'}
+            {!results.length && ' · 没有匹配曲目，可放宽条件。'}
           </p>
+          {plan && (
+            <div className="my-3 flex flex-wrap items-center gap-3 text-sm">
+              <span className="mr-auto">{describe(plan)}</span>
+              <button className="accent-text" onClick={() => edit(!editing)}>
+                {editing ? '完成' : '调整偏好'}
+              </button>
+              <button onClick={() => void interpret(true)}>重新理解</button>
+              {editing && (
+                <div className="flex w-full flex-wrap gap-2">
+                  {moods.map((t) => {
+                    const active = plan.moods.includes(t);
+                    return (
+                      <button
+                        key={t}
+                        aria-pressed={active}
+                        disabled={
+                          plan.exclude.includes(t) || (!active && plan.moods.length >= 10)
+                        }
+                        className="rounded-full bg-slate-400/15 px-3 py-2 aria-pressed:bg-indigo-700 aria-pressed:text-white disabled:opacity-40"
+                        onClick={() => {
+                          const next = {
+                            ...plan,
+                            moods: active
+                              ? plan.moods.filter((x) => x !== t)
+                              : [...plan.moods, t],
+                          };
+                          if (!describe(next)) {
+                            setNotice('请先添加另一个偏好，再取消最后一项');
+                            return;
+                          }
+                          setPlan(next);
+                          setRank([]);
+                          setNotice(
+                            learning && remember(query, next)
+                              ? '已记住你的调整'
+                              : '已调整本次偏好',
+                          );
+                        }}
+                      >
+                        {t}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           {results.map(({ song, reason }) => (
             <div key={song.id} className="relative border-t border-slate-400/15">
               <button

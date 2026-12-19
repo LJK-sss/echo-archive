@@ -330,3 +330,20 @@ describe('mood api handler', () => {
     );
   });
 });
+
+it('意图理解仅发送描述，不携带客户端附加曲库', async () => {
+  const fetchImpl = vi.fn(async () => modelReply({ moods: ['专注'], scene: '拼模型' }));
+  const handler = createMoodHandler(ENV, 'dj', {
+    fetchImpl: fetchImpl as unknown as typeof fetch,
+  });
+  const res = await call(
+    handler,
+    request(
+      'POST',
+      JSON.stringify({ mode: 'intent', query: '拼模型', candidates: ['private'] }),
+    ),
+  );
+  expect(res.status).toBe(200);
+  expect(res.body.moods).toEqual(['专注']);
+  expect(JSON.stringify(fetchImpl.mock.calls)).not.toContain('private');
+});
