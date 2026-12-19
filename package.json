@@ -5,6 +5,8 @@
   "type": "module",
   "description": "EchoArchive（回声归档）— 沉浸式个人音乐库与智能场景点歌台",
   "scripts": {
+    "prebuild": "npm run setup:semantic",
+    "setup:semantic": "node scripts/setup-semantic.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
@@ -20,6 +22,7 @@
   "dependencies": {
     "lucide-react": "^0.469.0",
     "music-metadata": "^13.5.1",
+    "onnxruntime-web": "^1.22.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.0.3"

@@ -1,3 +1,4 @@
+import { resetVectors } from './semantic';
 import { parseIntent, describe, type Plan } from '../utils/djIntent';
 import { preference, useLearning } from './learning';
 import type { Song } from '../types/music';
@@ -10,7 +11,7 @@ const norm = (s: string) =>
     .replace(/\s+/g, ' ')
     .replace(/[。？！!?]+$/, '');
 type Entry = { text: string; plan: Plan };
-function read(): Entry[] {
+export function read(): Entry[] {
   try {
     const rows = JSON.parse(localStorage.getItem(storage) ?? '[]');
     return rows
@@ -38,6 +39,7 @@ export function remember(text: string, plan: Plan) {
   ]);
 }
 export function clearMemory() {
+  resetVectors();
   return write([]);
 }
 // 只允许省略礼貌语、量词等外壳；不丢弃任何未识别修饰语或否定。

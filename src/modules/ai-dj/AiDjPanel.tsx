@@ -1,9 +1,11 @@
+import { semanticRecall } from '../../services/semantic';
+import { authorize, reserve, useAI } from '../../services/intelligence';
 import { describe, parseIntent, type Plan } from '../../utils/djIntent';
-import { recall, remember, clearMemory, findSongs } from '../../services/djMemory';
+import { recall, read, remember, clearMemory, findSongs } from '../../services/djMemory';
 import { useLearning } from '../../services/learning';
 import { moods } from '../library/metadata';
-import { Check, ListPlus, Sparkles } from 'lucide-react';
-import { useState, useRef } from 'react';
+import { Check, ListPlus } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
 import { useMusicStore } from '../../store/useMusicStore';
 import { retrieve } from '../../utils/retrieve';
 
@@ -14,14 +16,20 @@ export function AiDjPanel() {
   const actions = useMusicStore.getState();
   const [prompt, setPrompt] = useState('');
   const [query, setQuery] = useState('');
-  const [rank, setRank] = useState<{ id: string; reason: string }[]>([]);
+  const cloud = useAI((s) => s.cloud);
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const version = useRef(0);
+  useEffect(
+    () => () => {
+      version.current++;
+    },
+    [],
+  );
   const [plan, setPlan] = useState<Plan>();
   const [editing, edit] = useState(false);
   const learning = useLearning((s) => s.enabled);
-  const local = plan ? findSongs(plan, songs) : retrieve(query, songs);
+  const local = loading ? [] : plan ? findSongs(plan, songs) : retrieve(query, songs);
   async function interpret(force = false) {
     const text = prompt.trim();
     if (!text || loading) return;
@@ -35,6 +43,20 @@ export function AiDjPanel() {
     }
     setLoading(true);
     try {
+      if (learning && !force) {
+        const hit = await semanticRecall(text, songs, read()).catch(() => undefined);
+        if (id !== version.current) return;
+        if (hit && findSongs(hit, songs).length) {
+          setPlan({ ...hit, scene: '' });
+          setNotice('本地语义匹配 · 未调用模型');
+          return;
+        }
+      }
+      if (!authorize()) {
+        setNotice('仅本地匹配 · 可在数据统计开启自动云端分析');
+        return;
+      }
+      reserve();
       const response = await fetch('/api/dj', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -47,20 +69,18 @@ export function AiDjPanel() {
       setPlan(next);
       const saved = useLearning.getState().enabled && remember(text, next);
       setNotice('AI 理解 · 本地选歌' + (saved ? ' · 已记住' : ''));
-    } catch {
-      if (id === version.current) setNotice('模型未能解析，已改用本地匹配');
+    } catch (error) {
+      if (id === version.current)
+        setNotice(
+          error instanceof Error && error.message.includes('上限')
+            ? '已达调用上限，已使用本地匹配'
+            : '模型未能解析，已改用本地匹配',
+        );
     } finally {
       if (id === version.current) setLoading(false);
     }
   }
-  const ranked = rank.flatMap((r) => {
-    const match = local.find((m) => m.song.id === r.id);
-    return match ? [{ ...match, reason: r.reason }] : [];
-  });
-  const results = [
-    ...ranked,
-    ...local.filter((m) => !ranked.some((r) => r.song.id === m.song.id)),
-  ];
+  const results = local;
   function search(text: string) {
     edit(false);
     setPlan(undefined);
@@ -68,56 +88,8 @@ export function AiDjPanel() {
     setLoading(false);
     setPrompt(text);
     setQuery(text.trim());
-    setRank([]);
+
     setNotice('');
-  }
-  async function enhance() {
-    if (
-      !confirm(
-        '将点歌描述及最多 10 首候选歌曲的歌名、歌手、语种、年份和标签发送给已配置的模型，用于排序和生成推荐理由。可能产生费用，继续吗？',
-      )
-    )
-      return;
-    const request = ++version.current;
-    setRank([]);
-    setLoading(true);
-    setNotice('');
-    try {
-      const candidates = local.map(({ song, reason }, index) => ({
-        index,
-        title: song.title.slice(0, 80),
-        info: [reason, ...song.moods, ...(song.genres ?? [])].join(' · ').slice(0, 140),
-      }));
-      const response = await fetch('/api/dj', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, candidates }),
-        signal: AbortSignal.timeout(22000),
-      });
-      if (!response.ok) throw Error();
-      const data: { index: number; reason: string }[] = await response.json();
-      if (!Array.isArray(data) || !data.length) throw Error();
-      if (new Set(data.map((x) => x.index)).size !== data.length) throw Error();
-      if (request === version.current) {
-        setRank(
-          data.map((item) => {
-            if (
-              !Number.isInteger(item?.index) ||
-              !local[item.index] ||
-              typeof item.reason !== 'string' ||
-              !item.reason.trim()
-            )
-              throw Error();
-            return { id: local[item.index].song.id, reason: item.reason };
-          }),
-        );
-        setNotice('已按模型建议排序');
-      }
-    } catch {
-      if (request === version.current) setNotice('模型暂时不可用，显示本地匹配。');
-    } finally {
-      if (request === version.current) setLoading(false);
-    }
   }
   return (
     <section className="space-y-5">
@@ -143,30 +115,23 @@ export function AiDjPanel() {
               setLoading(false);
               setPrompt(e.target.value);
               setQuery('');
-              setRank([]);
             }}
           />
-          <button
-            type="button"
-            onClick={() => search(prompt)}
-            disabled={!prompt.trim() || loading}
-            className="px-2 text-sm disabled:opacity-50"
-          >
-            本地点歌
-          </button>
           <button
             aria-label="提交 AI 点歌"
             disabled={!prompt.trim() || loading}
             className="accent-btn rounded-full px-6 py-3 text-sm text-white disabled:opacity-50"
           >
-            {loading && !rank.length ? '处理中…' : 'AI 点歌'}
+            {loading ? '处理中…' : 'AI 点歌'}
           </button>
         </form>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="mr-auto opacity-80">
-            {learning
-              ? '优先使用本机记忆，未命中时仅发送点歌描述给模型，可能产生费用。'
-              : '本地学习已关闭，AI 点歌每次仅发送描述，可能产生费用。'}
+            {cloud === false
+              ? '仅本地运行，可在数据统计管理智能设置。'
+              : learning
+                ? '优先使用本机记忆，未命中时仅发送点歌描述给模型，可能产生费用。'
+                : '本地学习已关闭，AI 点歌每次仅发送描述，可能产生费用。'}
           </span>
           <button
             onClick={() => {
@@ -190,14 +155,6 @@ export function AiDjPanel() {
             </h3>
             {!!results.length && (
               <>
-                <button
-                  disabled={loading}
-                  className="accent-text flex items-center gap-1 rounded-full p-2"
-                  onClick={enhance}
-                >
-                  <Sparkles size={16} />
-                  {loading ? '正在排序…' : '模型增强'}
-                </button>
                 <button
                   className="accent-btn rounded-full px-4 py-2 text-white"
                   onClick={() => actions.playQueue(results.map((r) => r.song.id))}
@@ -242,7 +199,7 @@ export function AiDjPanel() {
                             return;
                           }
                           setPlan(next);
-                          setRank([]);
+
                           setNotice(
                             learning && remember(query, next)
                               ? '已记住你的调整'

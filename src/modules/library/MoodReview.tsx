@@ -1,3 +1,4 @@
+import { authorize } from '../../services/intelligence';
 import { useEffect, useRef, useState } from 'react';
 import { Check, RotateCcw, Sparkles, X } from 'lucide-react';
 import { IconButton } from '../IconButton';
@@ -41,7 +42,10 @@ function MoodRow({
           icon={RotateCcw}
           label={'重新分析 ' + song.title}
           disabled={busy}
-          onClick={() => recommend([song.id])}
+          onClick={() => {
+            authorize();
+            recommend([song.id], true);
+          }}
         />
       </div>
       {fixed.length > 0 && <p className="text-xs">已有标签 · {fixed.join(' · ')}</p>}
@@ -79,7 +83,9 @@ function MoodRow({
                   ? '批量采纳'
                   : song.moodOrigin
                     ? '已人工确认'
-                    : '尚未人工确认'}
+                    : song.autoMoods
+                      ? '已自动填写，可直接修改'
+                      : '尚未人工确认'}
             </p>
           )}
           {!result.tags.length && <p>线索不足，暂时没有推荐</p>}
@@ -135,15 +141,8 @@ export function MoodReview({ ids, close }: { ids: string[]; close: () => void })
   const dialog = useRef<HTMLDialogElement>(null);
   const songs = useMusicStore((s) => s.songs).filter((s) => ids.includes(s.id));
   const busy = useMoodJobs((s) => s.busy);
-  const [api, setApi] = useState<{ host: string; model: string }>();
   useEffect(() => {
     dialog.current?.showModal();
-    fetch('/api/mood')
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.model && data.host) setApi(data);
-      })
-      .catch(() => undefined);
   }, []);
   const pending = songs.filter((s) => busy.includes(s.id)).length;
   const [choices, choose] = useState(
@@ -216,35 +215,17 @@ export function MoodReview({ ids, close }: { ids: string[]; close: () => void })
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="mr-auto">
-              {songs.length} 首 · {pending ? pending + ' 首分析中' : '本地优先'}
+              {songs.length} 首 · {pending ? pending + ' 首分析中' : '自动分析'}
             </span>
             <button
               disabled={saving || !!pending}
               className="rounded-full bg-slate-400/15 px-3 py-2 disabled:opacity-50"
-              onClick={() => recommend(ids)}
-            >
-              本地分析
-            </button>
-            <button
-              disabled={saving || !api || !!pending}
-              className="accent-btn rounded-full px-3 py-2 text-white disabled:opacity-50"
               onClick={() => {
-                if (
-                  api &&
-                  confirm(
-                    '将向 ' +
-                      api.host +
-                      ' 的 ' +
-                      api.model +
-                      ' 发送 ' +
-                      songs.length +
-                      ' 首歌的歌名、每首最多 600 字符歌词和音频特征摘要。服务商可能按用量收费。继续吗？',
-                  )
-                )
-                  recommend(ids, true);
+                authorize();
+                recommend(ids, true);
               }}
             >
-              {api ? '模型增强' : '模型未配置'}
+              重新分析
             </button>
             {songs.length > 1 && (
               <button
@@ -258,7 +239,7 @@ export function MoodReview({ ids, close }: { ids: string[]; close: () => void })
           </div>
           {songs.length > 1 && (
             <p role="status" className="text-xs opacity-80">
-              {notice || '仅采纳已勾选的建议，跳过人工标注和无建议的歌曲'}
+              {notice || '新歌已自动填写，无需采纳。批量确认会保留勾选的标签。'}
             </p>
           )}
         </header>

@@ -1,3 +1,4 @@
+import { reserve, useAI } from './intelligence';
 import { preference, recordFeedback, useLearning } from './learning';
 import { RULES_VERSION, type FrozenPrediction } from './evaluation';
 import { create } from 'zustand';
@@ -93,6 +94,15 @@ export async function inspectSong(song: Song) {
   const text = [song.title, song.album, song.genres?.join(' ') || genre, clean].join(' ');
   return { text, audio, clean, embedded };
 }
+let nextRequest = 0;
+async function cacheId(body: string, song: Song) {
+  if (!globalThis.crypto?.subtle) return '';
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([body, song.artist, song.album, song.durationSec]),
+  );
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest)).join('.');
+}
 async function analyze(song: Song, enhance: boolean): Promise<MoodResult> {
   const { text, audio, clean } = await inspectSong(song);
   const { tags: baseline, scores: baseScores } = rankMoods(text, audio);
@@ -107,20 +117,59 @@ async function analyze(song: Song, enhance: boolean): Promise<MoodResult> {
     model: useLearning.getState().examples.length,
   };
   const local = { tags, evidence, baseline, bpm, baseScores, frozen };
-  if (enhance) {
+  const learning = useLearning.getState();
+  const confident =
+    learning.enabled &&
+    learning.examples.filter((e) => e.source === 'listen' || e.source === 'edit')
+      .length >= 5 &&
+    tags.some((t) => baseline.includes(t) && (bias[t] ?? 0) >= 1);
+  if (
+    enhance &&
+    !confident &&
+    useAI.getState().cloud &&
+    !song.moodOrigin &&
+    song.autoMoods !== false &&
+    (!song.moods.length || song.autoMoods)
+  ) {
     try {
-      const res = await fetch('/api/mood', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: song.title.slice(0, 120),
-          lyrics: clean.slice(0, 600),
-          features: audio ? local.evidence[0] : '',
-        }),
-        signal: AbortSignal.timeout(22000),
+      const latest = useMusicStore.getState().songs.find((s) => s.id === song.id);
+      if (
+        !latest ||
+        latest.moodOrigin ||
+        latest.autoMoods === false ||
+        latest.lrcRaw !== song.lrcRaw ||
+        latest.title !== song.title
+      )
+        return { ...local, source: 'local' };
+      const body = JSON.stringify({
+        title: song.title.slice(0, 120),
+        lyrics: clean.slice(0, 600),
+        features: (audio ? (local.evidence[0] ?? '') : '').slice(0, 100),
       });
-      if (!res.ok) throw Error();
-      const data = await res.json();
+      const key = await cacheId(body, song);
+      const storeKey = 'mood:cloud:v1';
+      const cache = key
+        ? await accessArchivedAudio<Map<string, string[]>>('readonly', (s) =>
+            s.get(storeKey),
+          ).catch(() => undefined)
+        : undefined;
+      let data = cache?.get(key);
+      if (!data) {
+        if (Date.now() < nextRequest) throw Error();
+        reserve();
+        const res = await fetch('/api/mood', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          signal: AbortSignal.timeout(22000),
+        });
+        if (res.status === 429)
+          nextRequest =
+            Date.now() +
+            1000 * Math.min(3600, Number(res.headers.get('Retry-After')) || 60);
+        if (!res.ok) throw Error();
+        data = await res.json();
+      }
       if (
         !Array.isArray(data) ||
         !data.length ||
@@ -128,6 +177,14 @@ async function analyze(song: Song, enhance: boolean): Promise<MoodResult> {
         !data.every((tag) => moods.includes(tag))
       )
         throw Error();
+      if (key && !cache?.has(key) && useAI.getState().cloud) {
+        const next = cache ?? new Map<string, string[]>();
+        next.set(key, data);
+        if (next.size > 500) next.delete([...next.keys()][0]);
+        await accessArchivedAudio('readwrite', (s) => s.put(next, storeKey)).catch(
+          () => undefined,
+        );
+      }
       const combined = rankMoods(text, audio, data, bias);
       return {
         ...combined,
@@ -163,10 +220,14 @@ export function recommend(ids: string[], enhance = false) {
         const current = state.songs.find((s) => s.id === id);
         if (!current) return;
         if (current.lrcRaw !== snapshot.lrcRaw || current.title !== snapshot.title) {
-          setTimeout(() => recommend([id]), 0);
+          setTimeout(() => recommend([id], enhance), 0);
           return;
         }
-        if (current.moodOrigin === 'listen' && snapshot.moodOrigin !== 'listen') return;
+        if (
+          current.moodOrigin !== snapshot.moodOrigin ||
+          (current.autoMoods === false && snapshot.autoMoods !== false)
+        )
+          return;
         updateMood(id, { ...result, analysisVersion: 2 });
       })
       .catch(() => useMusicStore.getState().showToast('error', '分析失败，请重试'))
@@ -201,7 +262,8 @@ export function updateMood(id: string, result?: MoodResult, accepted?: string[])
       }
       const apply =
         result &&
-        result.source !== 'hybrid' &&
+        !song.moodOrigin &&
+        result.tags.length > 0 &&
         (song.autoMoods || (!song.moods.length && song.autoMoods !== false));
       return {
         ...song,
@@ -217,7 +279,7 @@ export function updateMood(id: string, result?: MoodResult, accepted?: string[])
   });
 }
 export function startMoodAnalysis() {
-  function scan(songs: Song[], previous: Song[]) {
+  function scan(songs: Song[], previous: Song[], automatic = true) {
     const old = new Map(previous.map((s) => [s.id, s]));
     recommend(
       songs
@@ -238,6 +300,7 @@ export function startMoodAnalysis() {
                 song.moodSuggestion !== null)),
         )
         .map((s) => s.id),
+      automatic,
     );
   }
   // 已有的本地分析可直接复用，旧版模型建议仍由用户确认。
@@ -257,7 +320,7 @@ export function startMoodAnalysis() {
       songs,
       currentSong: songs.find((s) => s.id === initial.currentSongId) ?? null,
     });
-  scan(songs, []);
+  scan(songs, [], false);
   useMusicStore.subscribe((state, previous) => {
     if (state.songs !== previous.songs) scan(state.songs, previous.songs);
   });

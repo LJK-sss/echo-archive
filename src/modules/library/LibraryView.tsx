@@ -1,3 +1,4 @@
+import { authorize } from '../../services/intelligence';
 import { WindowList } from './WindowList';
 import { LibraryDrawer } from './LibraryDrawer';
 import { columns, defaults, readColumns } from './catalog';
@@ -304,6 +305,7 @@ export function LibraryView() {
                   try {
                     const result = await importSongs(files, store.songs);
                     if (result.songs.length) {
+                      authorize();
                       store.addImportedSongs(result.songs);
                       reset();
                     }

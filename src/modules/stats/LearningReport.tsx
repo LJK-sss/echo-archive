@@ -1,3 +1,6 @@
+import { accessArchivedAudio } from '../../utils/archivedAudio';
+import { useAI, today, disclosure } from '../../services/intelligence';
+import { resetVectors } from '../../services/semantic';
 import { useLearning, f1, type Example } from '../../services/learning';
 import { ASK_SAMPLE_MIN, EMPTY_ASK_STATS } from '../../services/feedbackBudget';
 import { useMusicStore } from '../../store/useMusicStore';
@@ -11,6 +14,7 @@ const SOURCE_LABEL: Record<NonNullable<Example['source']>, string> = {
 
 export function LearningReport() {
   const { enabled, examples, reminders, reminderMode, plays, askStats } = useLearning();
+  const ai = useAI();
   const songs = useMusicStore((s) => s.songs);
   const titleOf = (id: string) => songs.find((s) => s.id === id)?.title ?? '已移除的歌曲';
   const ask = { ...EMPTY_ASK_STATS, ...(askStats ?? {}) };
@@ -33,6 +37,61 @@ export function LearningReport() {
   const changed = examples.filter((e) => f1(e.prediction, e.actual) < 1);
   return (
     <section className="glass-panel space-y-4 rounded-2xl p-5 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="mr-auto font-bold">智能设置</h3>
+        <button
+          className="accent-text"
+          onClick={async () => {
+            try {
+              await accessArchivedAudio('readwrite', (s) => s.delete('mood:cloud:v1'));
+              useMusicStore
+                .getState()
+                .showToast('success', '已清空情绪分析缓存，歌曲标签保留');
+            } catch {
+              useMusicStore.getState().showToast('error', '清空缓存失败');
+            }
+          }}
+        >
+          清空分析缓存
+        </button>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!ai.cloud}
+            onChange={(e) => {
+              useAI.setState({ cloud: e.target.checked && confirm(disclosure) });
+            }}
+          />{' '}
+          自动云端分析
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={ai.semantic}
+            onChange={(e) => {
+              if (!e.target.checked) resetVectors();
+              useAI.setState({ semantic: e.target.checked });
+            }}
+          />{' '}
+          本地语义匹配
+        </label>
+        <label>
+          每日上限{' '}
+          <select
+            className="rounded-lg bg-slate-800 p-2 text-white"
+            value={ai.limit}
+            onChange={(e) => useAI.setState({ limit: Number(e.target.value) })}
+          >
+            {[10, 50, 100, 300].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <p className="w-full text-xs opacity-80">
+          今日自动调用 {ai.day === today() ? ai.used : 0} / {ai.limit}{' '}
+          次，点歌和情绪分析共享。首次语义匹配需加载本地模型和运行库。关闭本地学习后不使用点歌记忆。
+        </p>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="mr-auto font-bold">个人偏好学习</h3>
         <label className="flex items-center gap-2">

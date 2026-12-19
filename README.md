@@ -5,6 +5,8 @@
 
 ## 项目文档与原型入口
 
+- 新环境安装依赖后运行 `npm run setup:semantic` 准备本地中文模型。详见[智能分析与语义记忆](docs/智能分析与语义记忆.md)。
+
 - **规划与 2 人防冲突分工书：** [`PROJECT_PLAN.md`](./PROJECT_PLAN.md)
 - **可交互视觉原型（双击直接用浏览器打开）：** [`ui-preview.html`](./ui-preview.html)
 - **过程留痕（ACU & ADR）：** [`docs/acu-log.md`](./docs/acu-log.md)、[`docs/adr/`](./docs/adr/)

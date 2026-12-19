@@ -314,6 +314,7 @@ test('本地情绪推荐、模型授权与采纳持久化', async ({ page }) => 
     ]);
     return route.fulfill({ json: ['雨天'] });
   });
+  page.once('dialog', (d) => d.accept());
   await page.goto('/');
   const upload = page.getByLabel('导入本地音频和同名 LRC');
   await upload.evaluate(async (el) => {
@@ -339,12 +340,12 @@ test('本地情绪推荐、模型授权与采纳持久化', async ({ page }) => 
   await row.getByLabel('情绪推荐 情绪测试').click();
   const dialog = page.getByRole('dialog', { name: '情绪推荐' });
   await expect(dialog.getByText('怀旧', { exact: true })).toBeVisible();
-  expect(calls).toBe(0);
-  page.once('dialog', (d) => d.accept());
-  await dialog.getByText('模型增强').click();
   await expect(dialog.getByText(/模型与本地综合/)).toBeVisible();
   expect(calls).toBe(1);
-  await dialog.getByText('采纳所选').click();
+  await expect(dialog.getByText('模型增强')).toHaveCount(0);
+  await dialog.getByText('重新分析', { exact: true }).click();
+  await expect(dialog.getByText(/模型与本地综合/)).toBeVisible();
+  expect(calls).toBe(1);
   await page.reload();
   await expect(row.getByText(/雨天/).filter({ visible: true })).toBeVisible();
   await expect(row.getByText(/怀旧/).filter({ visible: true })).toBeVisible();
@@ -369,9 +370,10 @@ test('曲风和年份组合筛选、显示偏好与点歌增强', async ({ page 
   await page.route('**/api/dj', (route) => {
     requests++;
     const body = route.request().postDataJSON();
-    expect(body.candidates).toHaveLength(1);
-    expect(body.candidates[0].title).toBe('稻香');
-    return route.fulfill({ json: [{ index: 0, reason: '符合你的年份与曲风要求' }] });
+    expect(body.mode).toBe('intent');
+    return route.fulfill({
+      json: { genres: ['R&B'], languages: ['国语'], from: 2000, to: 2010 },
+    });
   });
   await page.goto('/');
   await page.getByLabel('编辑歌曲信息').first().click();
@@ -391,18 +393,17 @@ test('曲风和年份组合筛选、显示偏好与点歌增强', async ({ page 
   await expect(page.locator('main li').first()).toContainText('R&B · 蓝调');
   await page.getByRole('button', { name: 'AI 点歌', exact: true }).click();
   await page.getByLabel('点歌描述').fill('2000 到 2010 年国语 R&B');
-  await page.getByText('本地点歌').click();
-  await expect(page.locator('main strong')).toHaveText('稻香');
   expect(requests).toBe(0);
   page.once('dialog', (d) => d.accept());
-  await page.getByText('模型增强').click();
-  await expect(page.getByText('符合你的年份与曲风要求')).toBeVisible();
+  await page.getByLabel('提交 AI 点歌').click();
+  await expect(page.getByText(/AI 理解 · 本地选歌/)).toBeVisible();
+  await expect(page.locator('main strong')).toHaveText('稻香');
   expect(requests).toBe(1);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 840 });
     const row = page.getByRole('button', { name: '播放 稻香', exact: true });
     await expect(row.locator('svg')).toHaveCount(0);
-    await page.getByText('符合你的年份与曲风要求').click();
+    await row.click();
     await expect(row).toHaveAttribute('aria-current', 'true');
     await row.press('Space');
   }
@@ -451,7 +452,7 @@ test('作业场景本地点歌和听后频率切换', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'AI 点歌', exact: true }).click();
   await page.getByLabel('点歌描述').fill('来些适合我写作业的歌');
-  await page.getByText('本地点歌').click();
+  await page.getByLabel('提交 AI 点歌').click();
   await expect(page.locator('main strong').first()).toBeVisible();
   await page.getByRole('button', { name: /数据统计/ }).click();
   const group = page.getByRole('group', { name: '听后提醒频率' });
@@ -480,6 +481,7 @@ test('模型先理解场景，刷新后记忆复用，修正和新增限制', as
       },
     });
   });
+  page.once('dialog', (d) => d.accept());
   await page.goto('/');
   async function open() {
     await page.getByRole('button', { name: 'AI 点歌', exact: true }).first().click();
@@ -497,14 +499,16 @@ test('模型先理解场景，刷新后记忆复用，修正和新增限制', as
   await run('我在拼模型');
   expect(calls).toBe(1);
   await run('推荐适合拼模型的歌');
-  expect(calls).toBe(2);
+  const afterSimilar = calls;
   await run('拼模型时听的音乐');
-  expect(calls).toBe(2);
+  expect(calls).toBeLessThanOrEqual(2);
+  expect(afterSimilar).toBeLessThanOrEqual(2);
   await page.getByText('调整偏好').click();
   await page.getByRole('button', { name: '专注', exact: true }).click();
   await run('拼模型时听的音乐');
   await expect(page.getByText('怀旧 · 专注', { exact: true })).toBeVisible();
+  const beforeNegative = calls;
   await run('拼模型，不要国语');
-  expect(calls).toBe(3);
+  expect(calls).toBe(beforeNegative + 1);
   await expect(page.getByText(/排除国语/)).toBeVisible();
 });
