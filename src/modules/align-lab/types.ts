@@ -4,17 +4,26 @@ export interface ParsedSourceLine {
   rawLine: string;
   text: string;
   originalTimeSec: number | null;
+  isMetaTag?: boolean;
   isCreditCandidate: boolean;
   creditReason?: string;
+  isHeadColonCandidate?: boolean;
+  headColonReason?: string;
+  isTitlePrefixCandidate?: boolean;
+  titleMatchReason?: string;
+  strippedPrefix?: string;
 }
 
 export interface TimelineBlock {
   id: string;
   lineNumber: number;
   text: string;
+  strippedPrefix?: string;
   beginSec: number;
   endSec: number;
   isCreditCandidate: boolean;
+  excluded?: boolean;
+  excludedReason?: string;
   issues?: string[];
 }
 
@@ -22,6 +31,7 @@ export interface DragState {
   blockId: string;
   mode: 'move' | 'resize-left' | 'resize-right';
   startClientX: number;
+  startScrollLeft: number;
   origBegin: number;
   origEnd: number;
   minBegin: number;

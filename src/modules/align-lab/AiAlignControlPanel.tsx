@@ -8,6 +8,7 @@ import {
   Cpu,
   FileText,
   Loader2,
+  Pin,
   Play,
   RefreshCw,
   RotateCcw,
@@ -105,6 +106,9 @@ export interface AiAlignControlPanelProps {
   canUndoAlign: boolean;
   onUndoAlign: () => void;
   onAuditionAt: (targetSec: number) => void;
+  lockedLineNumber?: number | null;
+  totalActiveLines?: number;
+  onClearAnchorLock?: () => void;
 }
 
 export function AiAlignControlPanel({
@@ -141,6 +145,9 @@ export function AiAlignControlPanel({
   canUndoAlign,
   onUndoAlign,
   onAuditionAt,
+  lockedLineNumber = null,
+  totalActiveLines = 0,
+  onClearAnchorLock,
 }: AiAlignControlPanelProps) {
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [urlDraft, setUrlDraft] = useState(apiBaseUrl);
@@ -229,6 +236,16 @@ export function AiAlignControlPanel({
               <span>本地引擎离线（仅手动模式）</span>
             </span>
           )}
+          {(!separateVocals || preset === 'hq') && (
+            <button
+              type="button"
+              onClick={handleOpenConfig}
+              title="已修改默认人声分离设置，点击展开设置面板查看或还原"
+              className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 transition hover:bg-indigo-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 dark:text-indigo-300"
+            >
+              <span>{!separateVocals ? '跳过分离' : 'HQ 高保真'}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -247,8 +264,8 @@ export function AiAlignControlPanel({
             type="button"
             onClick={handleOpenConfig}
             aria-expanded={isConfigOpen}
-            aria-label="配置本地对齐后端地址"
-            title="配置本地对齐后端地址"
+            aria-label="配置对齐后端地址与高级分离参数"
+            title="配置对齐后端地址与高级分离参数（人声分离策略 / 模型预设）"
             className={`flex h-8 w-8 items-center justify-center rounded-xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
               isConfigOpen
                 ? 'accent-soft-bg accent-text border-transparent'
@@ -260,56 +277,138 @@ export function AiAlignControlPanel({
         </div>
       </div>
 
-      {/* Collapsible Backend URL Configuration Bar */}
+      {/* Collapsible Engine & Advanced Settings Panel */}
       {isConfigOpen && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-slate-200/80 bg-white/60 p-3 sm:flex-row sm:items-center dark:border-white/15 dark:bg-white/5">
-          <label
-            htmlFor="align-backend-url-input"
-            className="shrink-0 text-xs font-bold text-slate-700 dark:text-slate-200"
-          >
-            后端地址
-          </label>
-          <input
-            id="align-backend-url-input"
-            type="url"
-            value={urlDraft}
-            onChange={(e) => setUrlDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleConfirmUrl();
-            }}
-            placeholder={DEFAULT_ALIGN_API_URL}
-            className="min-w-0 flex-1 rounded-xl border border-slate-200/80 bg-white/85 px-3 py-1.5 font-mono text-xs text-slate-800 outline-none transition focus:border-rose-400 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
-          />
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setUrlDraft(DEFAULT_ALIGN_API_URL)}
-              className="rounded-xl border border-slate-200/80 bg-white/70 px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:border-white/15 dark:bg-white/10 dark:text-slate-300"
+        <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/60 p-3 dark:border-white/15 dark:bg-white/5">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <label
+              htmlFor="align-backend-url-input"
+              className="shrink-0 text-xs font-bold text-slate-700 dark:text-slate-200"
             >
-              默认
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmUrl}
-              className="accent-btn rounded-xl px-3 py-1.5 text-xs font-bold text-white shadow transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
-            >
-              保存并检测
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsConfigOpen(false)}
-              aria-label="关闭后端地址配置"
-              title="关闭后端地址配置"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
+              后端地址
+            </label>
+            <input
+              id="align-backend-url-input"
+              type="url"
+              value={urlDraft}
+              onChange={(e) => setUrlDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleConfirmUrl();
+              }}
+              placeholder={DEFAULT_ALIGN_API_URL}
+              className="min-w-0 flex-1 rounded-xl border border-slate-200/80 bg-white/85 px-3 py-1.5 font-mono text-xs text-slate-800 outline-none transition focus:border-rose-400 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setUrlDraft(DEFAULT_ALIGN_API_URL)}
+                className="rounded-xl border border-slate-200/80 bg-white/70 px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:border-white/15 dark:bg-white/10 dark:text-slate-300"
+              >
+                默认
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmUrl}
+                className="accent-btn rounded-xl px-3 py-1.5 text-xs font-bold text-white shadow transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+              >
+                保存并检测
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsConfigOpen(false)}
+                aria-label="关闭引擎与高级参数设置"
+                title="关闭引擎与高级参数设置"
+                className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-3 md:grid-cols-2 dark:border-white/10">
+            {/* Advanced Option 1: Vocal Separation */}
+            <div className="rounded-xl border border-slate-200/70 bg-white/45 p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="mb-2 border-b border-slate-200/70 pb-1 text-[11px] font-bold text-slate-600 dark:border-white/10 dark:text-slate-300">
+                人声分离策略（默认推荐）
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={separateVocals}
+                  disabled={isAligning}
+                  onClick={() => onSeparateVocalsChange(true)}
+                  className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50 ${
+                    separateVocals
+                      ? 'accent-soft-bg accent-text border-transparent'
+                      : 'border-slate-200/80 bg-white/70 text-slate-600 hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-slate-300'
+                  }`}
+                >
+                  先分离人声（推荐）
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!separateVocals}
+                  disabled={isAligning}
+                  onClick={() => onSeparateVocalsChange(false)}
+                  className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50 ${
+                    !separateVocals
+                      ? 'accent-soft-bg accent-text border-transparent'
+                      : 'border-slate-200/80 bg-white/70 text-slate-600 hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-slate-300'
+                  }`}
+                >
+                  跳过分离（干声）
+                </button>
+              </div>
+            </div>
+
+            {/* Advanced Option 2: Model Preset */}
+            <div className="rounded-xl border border-slate-200/70 bg-white/45 p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="mb-2 border-b border-slate-200/70 pb-1 text-[11px] font-bold text-slate-600 dark:border-white/10 dark:text-slate-300">
+                分离模型预设
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={preset === 'fast'}
+                  disabled={isAligning || !separateVocals}
+                  onClick={() => onPresetChange('fast')}
+                  title={
+                    healthInfo?.presets?.fast?.description ||
+                    '轻量 MDX-Net 人声分离模型，速度快、显存占用低'
+                  }
+                  className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-45 ${
+                    preset === 'fast'
+                      ? 'accent-soft-bg accent-text border-transparent'
+                      : 'border-slate-200/80 bg-white/70 text-slate-600 hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-slate-300'
+                  }`}
+                >
+                  fast 轻量快速
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={preset === 'hq'}
+                  disabled={isAligning || !separateVocals}
+                  onClick={() => onPresetChange('hq')}
+                  title={
+                    healthInfo?.presets?.hq?.description ||
+                    'BS-Roformer 高保真模型，去伴奏与和声更干净'
+                  }
+                  className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-45 ${
+                    preset === 'hq'
+                      ? 'accent-soft-bg accent-text border-transparent'
+                      : 'border-slate-200/80 bg-white/70 text-slate-600 hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-slate-300'
+                  }`}
+                >
+                  hq 高保真
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Row 2: AI Alignment Options (distinct non-pill group headers per AGENTS.md) */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {/* Row 2: Core AI Alignment Options (2x2 balanced grid; distinct non-pill group headers) */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {/* Option Group 1: Lyrics Input Mode */}
         <div className="rounded-2xl border border-slate-200/70 bg-white/45 p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
           <div className="mb-2 border-b border-slate-200/70 pb-1 text-[11px] font-bold text-slate-600 dark:border-white/10 dark:text-slate-300">
@@ -364,9 +463,39 @@ export function AiAlignControlPanel({
               >
                 LRC 锚点分窗精修（自动联动）
               </button>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                当前检测到 {anchorLineCount} 个时间戳锚点，锚点不足时后端将自动回退
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  当前检测到 {anchorLineCount} 个时间戳锚点，锚点不足时后端将自动回退
+                </p>
+                {lockedLineNumber !== null && totalActiveLines > 0 && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                      lockedLineNumber >= totalActiveLines
+                        ? 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : 'border-indigo-500/35 bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                    }`}
+                  >
+                    <Pin className="h-2.5 w-2.5 shrink-0" />
+                    <span>
+                      {lockedLineNumber >= totalActiveLines
+                        ? `已锁定至第 ${lockedLineNumber} 句（无后续待重跑）`
+                        : `已锁定至第 ${lockedLineNumber} 句（仅重跑后续 ${totalActiveLines - lockedLineNumber} 句）`}
+                    </span>
+                    {onClearAnchorLock && (
+                      <button
+                        type="button"
+                        disabled={isAligning}
+                        onClick={onClearAnchorLock}
+                        aria-label="清除锚点锁定"
+                        title="清除锚点锁定，恢复全曲精修"
+                        className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full transition hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:opacity-40 dark:hover:bg-white/15"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                  </span>
+                )}
+              </div>
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
@@ -406,90 +535,12 @@ export function AiAlignControlPanel({
           )}
         </div>
 
-        {/* Option Group 3: Vocal Separation */}
-        <div className="rounded-2xl border border-slate-200/70 bg-white/45 p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
-          <div className="mb-2 border-b border-slate-200/70 pb-1 text-[11px] font-bold text-slate-600 dark:border-white/10 dark:text-slate-300">
-            人声分离策略
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              aria-pressed={separateVocals}
-              disabled={isAligning}
-              onClick={() => onSeparateVocalsChange(true)}
-              className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50 ${
-                separateVocals
-                  ? 'accent-soft-bg accent-text border-transparent'
-                  : 'border-slate-200/80 bg-white/70 text-slate-600 hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-slate-300'
-              }`}
-            >
-              先分离人声（推荐）
-            </button>
-            <button
-              type="button"
-              aria-pressed={!separateVocals}
-              disabled={isAligning}
-              onClick={() => onSeparateVocalsChange(false)}
-              className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50 ${
-                !separateVocals
-                  ? 'accent-soft-bg accent-text border-transparent'
-                  : 'border-slate-200/80 bg-white/70 text-slate-600 hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-slate-300'
-              }`}
-            >
-              跳过分离（干声）
-            </button>
-          </div>
-        </div>
-
-        {/* Option Group 2: Model Preset */}
-        <div className="rounded-2xl border border-slate-200/70 bg-white/45 p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
-          <div className="mb-2 border-b border-slate-200/70 pb-1 text-[11px] font-bold text-slate-600 dark:border-white/10 dark:text-slate-300">
-            分离模型预设
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              aria-pressed={preset === 'fast'}
-              disabled={isAligning || !separateVocals}
-              onClick={() => onPresetChange('fast')}
-              title={
-                healthInfo?.presets?.fast?.description ||
-                '轻量 MDX-Net 人声分离模型，速度快、显存占用低'
-              }
-              className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-45 ${
-                preset === 'fast'
-                  ? 'accent-soft-bg accent-text border-transparent'
-                  : 'border-slate-200/80 bg-white/70 text-slate-600 hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-slate-300'
-              }`}
-            >
-              fast 轻量快速
-            </button>
-            <button
-              type="button"
-              aria-pressed={preset === 'hq'}
-              disabled={isAligning || !separateVocals}
-              onClick={() => onPresetChange('hq')}
-              title={
-                healthInfo?.presets?.hq?.description ||
-                'BS-Roformer 高保真模型，去伴奏与和声更干净'
-              }
-              className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-45 ${
-                preset === 'hq'
-                  ? 'accent-soft-bg accent-text border-transparent'
-                  : 'border-slate-200/80 bg-white/70 text-slate-600 hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-slate-300'
-              }`}
-            >
-              hq 高保真
-            </button>
-          </div>
-        </div>
-
         {/* Option Group 3: Language Override */}
         <div className="rounded-2xl border border-slate-200/70 bg-white/45 p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
           <div className="mb-2 border-b border-slate-200/70 pb-1 text-[11px] font-bold text-slate-600 dark:border-white/10 dark:text-slate-300">
             语种覆写
           </div>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             {LANGUAGE_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
@@ -783,7 +834,7 @@ export function AiAlignControlPanel({
               )}
             </div>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              满意后请点击顶部「一键写回曲库并同步播放器」
+              满意后请点击「保存当前歌词」，写回曲库并同步播放器
             </span>
           </div>
 

@@ -8,7 +8,6 @@ import {
   type DragEvent,
 } from 'react';
 import {
-  CheckCircle2,
   Filter,
   FolderUp,
   ListMusic,
@@ -34,6 +33,7 @@ import {
   submitAlignJob,
 } from './alignApi';
 import {
+  buildAlignLyricsFromBlocks,
   buildBlocksForSong,
   buildTimelineBlocks,
   buildTimelineBlocksFromAlignResult,
@@ -114,17 +114,18 @@ export function AlignLabPanel() {
   const [alignStrategy, setAlignStrategy] = useState<AlignStrategy>(() =>
     initialHasLrc ? 'lrc_anchor' : 'tifa_global',
   );
-  const [plainLyricsDraft, setPlainLyricsDraft] = useState<string>(() =>
-    initialHasLrc
-      ? (initialSong?.lrcRaw ?? '')
-      : stripLrcTimestamps(initialSong?.lrcRaw ?? ''),
-  );
+  const [plainLyricsDraft, setPlainLyricsDraft] = useState<string>(() => {
+    const initBlocks = buildBlocksForSong(initialSong);
+    return buildAlignLyricsFromBlocks(initBlocks, initialHasLrc ? 'lrc' : 'txt');
+  });
+  const [isDraftManuallyEdited, setIsDraftManuallyEdited] = useState<boolean>(false);
 
   const [isAligning, setIsAligning] = useState<boolean>(false);
   const [activeJob, setActiveJob] = useState<AlignJobResponse | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
   const [alignResult, setAlignResult] = useState<AlignJobResult | null>(null);
   const [preAlignSnapshot, setPreAlignSnapshot] = useState<PreAlignSnapshot | null>(null);
+  const [anchorLockBlockId, setAnchorLockBlockId] = useState<string | null>(null);
 
   // Separated vocals audition state (strictly mutually exclusive with global player)
   const [auditionTrackMode, setAuditionTrackMode] =
@@ -133,6 +134,8 @@ export function AlignLabPanel() {
   const [vocalsCurrentTime, setVocalsCurrentTime] = useState<number>(0);
   const [vocalsSeekVersion, setVocalsSeekVersion] = useState<number>(0);
 
+  const blocksRef = useRef<TimelineBlock[]>(blocks);
+  blocksRef.current = blocks;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importedFilesRef = useRef<Map<string, File>>(new Map());
   const alignAbortRef = useRef<AbortController | null>(null);
@@ -160,7 +163,7 @@ export function AlignLabPanel() {
   }, []);
 
   const resetAiSessionForSong = useCallback(
-    (target: Song | null) => {
+    (target: Song | null, targetBlocks?: TimelineBlock[]) => {
       const runningJobId = activeJobIdRef.current;
       activeJobIdRef.current = null;
       if (runningJobId) {
@@ -177,24 +180,30 @@ export function AlignLabPanel() {
       setJobError(null);
       setAlignResult(null);
       setPreAlignSnapshot(null);
+      setAnchorLockBlockId(null);
       setLanguage(inferAlignLanguageFromSong(target));
       setOffsetSec(0);
       const rawLrc = target?.lrcRaw ?? '';
       const hasTimestamps = hasLrcTimestamps(rawLrc);
-      setInputMode(hasTimestamps ? 'lrc' : 'txt');
+      const nextMode: AlignInputMode = hasTimestamps ? 'lrc' : 'txt';
+      setInputMode(nextMode);
       setAlignStrategy(hasTimestamps ? 'lrc_anchor' : 'tifa_global');
-      setPlainLyricsDraft(hasTimestamps ? rawLrc : stripLrcTimestamps(rawLrc));
+      const resolvedBlocks = targetBlocks ?? buildBlocksForSong(target ?? undefined);
+      setPlainLyricsDraft(buildAlignLyricsFromBlocks(resolvedBlocks, nextMode));
+      setIsDraftManuallyEdited(false);
     },
     [apiBaseUrl, stopVocalsAudio],
   );
 
   const loadSongIntoTrack = useCallback(
     (target: Song, resetScroll: boolean) => {
+      const nextBlocks = buildBlocksForSong(target);
       setSelectedSongId(target.id);
       setSourceLrcRaw(target.lrcRaw ?? '');
       setRestoredLineIds([]);
-      setBlocks(buildBlocksForSong(target));
-      resetAiSessionForSong(target);
+      setAnchorLockBlockId(null);
+      setBlocks(nextBlocks);
+      resetAiSessionForSong(target, nextBlocks);
       if (resetScroll) {
         setIsFilterPopoverOpen(false);
         setScrollResetToken((n) => n + 1);
@@ -209,19 +218,22 @@ export function AlignLabPanel() {
     if (next) loadSongIntoTrack(next, false);
   }, [songs, selectedSongId, currentSongId, loadSongIntoTrack]);
 
-  // Health check for local align-backend
-  const runHealthCheck = useCallback(async (targetUrl: string) => {
+  // Health check for align-backend (supports silent background heartbeat)
+  const runHealthCheck = useCallback(async (targetUrl: string, silent = false) => {
     healthAbortRef.current?.abort();
     const controller = new AbortController();
     healthAbortRef.current = controller;
-    setEngineStatus('checking');
-    setEngineError(null);
+    if (!silent) {
+      setEngineStatus('checking');
+      setEngineError(null);
+    }
 
     try {
       const info = await checkAlignHealth(targetUrl, controller.signal);
       if (controller.signal.aborted) return;
       setHealthInfo(info);
       setEngineStatus('online');
+      setEngineError(null);
       if (!info.whisperReady) {
         setAlignStrategy((prev) => (prev === 'whisper_tifa' ? 'tifa_global' : prev));
       }
@@ -229,13 +241,35 @@ export function AlignLabPanel() {
       if (controller.signal.aborted) return;
       setHealthInfo(null);
       setEngineStatus('offline');
-      setEngineError(err instanceof Error ? err.message : '无法连接本地对齐服务');
+      setEngineError(err instanceof Error ? err.message : '无法连接对齐后端服务');
     }
   }, []);
 
+  // Initial check + silent periodic heartbeat + focus/visibility re-check
   useEffect(() => {
-    void runHealthCheck(apiBaseUrl);
+    void runHealthCheck(apiBaseUrl, false);
+
+    const triggerSilentCheck = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      if (activeJobIdRef.current) return;
+      void runHealthCheck(apiBaseUrl, true);
+    };
+
+    const intervalId = window.setInterval(triggerSilentCheck, 8000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSilentCheck();
+      }
+    };
+    window.addEventListener('focus', triggerSilentCheck);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', triggerSilentCheck);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       healthAbortRef.current?.abort();
     };
   }, [apiBaseUrl, runHealthCheck]);
@@ -269,15 +303,36 @@ export function AlignLabPanel() {
     }
   }, [isPlaying, auditionTrackMode, isVocalsPlaying, stopVocalsAudio]);
 
-  const parsedSourceLines = useMemo(() => parseSourceLines(sourceLrcRaw), [sourceLrcRaw]);
+  const parsedSourceLines = useMemo(
+    () => parseSourceLines(sourceLrcRaw, selectedSong?.title),
+    [sourceLrcRaw, selectedSong?.title],
+  );
   const creditCandidates = useMemo(
-    () => parsedSourceLines.filter((line) => line.isCreditCandidate),
+    () =>
+      parsedSourceLines.filter(
+        (line) =>
+          line.isCreditCandidate ||
+          Boolean(line.isHeadColonCandidate) ||
+          Boolean(line.isTitlePrefixCandidate),
+      ),
     [parsedSourceLines],
   );
   const restoredIdSet = useMemo(() => new Set(restoredLineIds), [restoredLineIds]);
+  const blockByIdMap = useMemo(() => {
+    const map = new Map<string, TimelineBlock>();
+    for (const block of blocks) {
+      map.set(block.id, block);
+    }
+    return map;
+  }, [blocks]);
   const filteredOutCount = useMemo(
-    () => creditCandidates.filter((line) => !restoredIdSet.has(line.id)).length,
-    [creditCandidates, restoredIdSet],
+    () =>
+      creditCandidates.filter((line) => {
+        const block = blockByIdMap.get(line.id);
+        if (block) return Boolean(block.excluded);
+        return !restoredIdSet.has(line.id);
+      }).length,
+    [blockByIdMap, creditCandidates, restoredIdSet],
   );
 
   const effectiveDurationSec =
@@ -307,6 +362,23 @@ export function AlignLabPanel() {
     [blocks, activeTimeSec],
   );
 
+  // Manual anchor lock (refineFromLine) derived state for LRC mode
+  const activeBlocks = useMemo(() => blocks.filter((b) => !b.excluded), [blocks]);
+  const totalActiveLines = activeBlocks.length;
+  const lockedLineNumber = useMemo(() => {
+    if (inputMode !== 'lrc' || !anchorLockBlockId) return null;
+    const idx = activeBlocks.findIndex((b) => b.id === anchorLockBlockId);
+    return idx >= 0 ? idx + 1 : null;
+  }, [activeBlocks, anchorLockBlockId, inputMode]);
+  const lockedBlockIds = useMemo(() => {
+    const set = new Set<string>();
+    if (lockedLineNumber === null) return set;
+    for (let i = 0; i < lockedLineNumber && i < activeBlocks.length; i += 1) {
+      set.add(activeBlocks[i].id);
+    }
+    return set;
+  }, [activeBlocks, lockedLineNumber]);
+
   const handleSelectSong = (songId: string) => {
     const target = songs.find((s) => s.id === songId);
     if (target) loadSongIntoTrack(target, true);
@@ -330,26 +402,31 @@ export function AlignLabPanel() {
         importedFilesRef.current.set(songId, file);
       });
       batch.songsToLoad.forEach((song) => loadTrackPaused(song));
+      const firstLoaded = batch.targetSongId
+        ? batch.songsToLoad.find((s) => s.id === batch.targetSongId)
+        : undefined;
       if (batch.targetSongId && batch.targetSongId !== selectedSongId) {
         setSelectedSongId(batch.targetSongId);
-        const firstLoaded = batch.songsToLoad.find((s) => s.id === batch.targetSongId);
         resetAiSessionForSong(firstLoaded ?? null);
       }
       if (batch.targetLyricsText !== null) {
         const dur = batch.resetDurationToZero ? 0 : effectiveDurationSec;
         const importedHasTimestamps = hasLrcTimestamps(batch.targetLyricsText);
+        const importedMode: AlignInputMode = importedHasTimestamps ? 'lrc' : 'txt';
+        const targetTitle = firstLoaded?.title ?? selectedSong?.title;
+        const importedBlocks = buildTimelineBlocks(
+          parseSourceLines(batch.targetLyricsText, targetTitle),
+          new Set(),
+          dur,
+        );
         setSourceLrcRaw(batch.targetLyricsText);
-        setInputMode(importedHasTimestamps ? 'lrc' : 'txt');
+        setInputMode(importedMode);
         setAlignStrategy(importedHasTimestamps ? 'lrc_anchor' : 'tifa_global');
-        setPlainLyricsDraft(
-          importedHasTimestamps
-            ? batch.targetLyricsText
-            : stripLrcTimestamps(batch.targetLyricsText),
-        );
+        setPlainLyricsDraft(buildAlignLyricsFromBlocks(importedBlocks, importedMode));
+        setIsDraftManuallyEdited(false);
         setRestoredLineIds([]);
-        setBlocks(
-          buildTimelineBlocks(parseSourceLines(batch.targetLyricsText), new Set(), dur),
-        );
+        setAnchorLockBlockId(null);
+        setBlocks(importedBlocks);
       }
       showToast(batch.toastType, batch.toastMessage);
     },
@@ -357,6 +434,7 @@ export function AlignLabPanel() {
       effectiveDurationSec,
       loadTrackPaused,
       resetAiSessionForSong,
+      selectedSong?.title,
       selectedSongId,
       showToast,
     ],
@@ -375,19 +453,94 @@ export function AlignLabPanel() {
     );
   };
 
+  const handleToggleBlockExcluded = useCallback(
+    (blockId: string) => {
+      const next = blocks.map((b) => {
+        if (b.id !== blockId) return b;
+        const nextExcluded = !b.excluded;
+        return {
+          ...b,
+          excluded: nextExcluded,
+          excludedReason: nextExcluded
+            ? b.excludedReason || '已手动去除（可点还原）'
+            : b.excludedReason,
+        };
+      });
+      setBlocks(next);
+      setPlainLyricsDraft(buildAlignLyricsFromBlocks(next, inputMode));
+      setIsDraftManuallyEdited(false);
+      if (anchorLockBlockId === blockId) {
+        const target = next.find((b) => b.id === blockId);
+        if (target?.excluded) {
+          setAnchorLockBlockId(null);
+        }
+      }
+    },
+    [anchorLockBlockId, blocks, inputMode],
+  );
+
   const handleToggleRestoreCredit = useCallback(
     (lineId: string) => {
       const candidate = parsedSourceLines.find((l) => l.id === lineId);
       if (!candidate) return;
+      const existingBlock = blocks.find((b) => b.id === lineId);
+      if (existingBlock) {
+        handleToggleBlockExcluded(lineId);
+        return;
+      }
       const isRestored = restoredIdSet.has(lineId);
       setRestoredLineIds(
         isRestored
           ? restoredLineIds.filter((id) => id !== lineId)
           : [...restoredLineIds, lineId],
       );
-      setBlocks((prev) => toggleCreditBlock(prev, candidate, isRestored));
+      const nextBlocks = toggleCreditBlock(blocks, candidate, isRestored);
+      setBlocks(nextBlocks);
+      setPlainLyricsDraft(buildAlignLyricsFromBlocks(nextBlocks, inputMode));
+      setIsDraftManuallyEdited(false);
     },
-    [parsedSourceLines, restoredIdSet, restoredLineIds],
+    [
+      blocks,
+      handleToggleBlockExcluded,
+      inputMode,
+      parsedSourceLines,
+      restoredIdSet,
+      restoredLineIds,
+    ],
+  );
+
+  const handleToggleAnchorLock = useCallback(
+    (blockId: string) => {
+      if (inputMode !== 'lrc') return;
+      const target = blocksRef.current.find((b) => b.id === blockId && !b.excluded);
+      if (!target) return;
+      setAnchorLockBlockId((prev) => (prev === blockId ? null : blockId));
+      setPlainLyricsDraft(buildAlignLyricsFromBlocks(blocksRef.current, 'lrc'));
+      setIsDraftManuallyEdited(false);
+    },
+    [inputMode],
+  );
+
+  const handleClearAnchorLock = useCallback(() => {
+    setAnchorLockBlockId(null);
+  }, []);
+
+  const handleBlockDragEnd = useCallback(
+    (blockId: string) => {
+      const latestBlocks = blocksRef.current;
+      if (inputMode !== 'lrc') return;
+      setPlainLyricsDraft(buildAlignLyricsFromBlocks(latestBlocks, 'lrc'));
+      setIsDraftManuallyEdited(false);
+      const latestActive = latestBlocks.filter((b) => !b.excluded);
+      const editedIdx = latestActive.findIndex((b) => b.id === blockId);
+      if (editedIdx < 0) return;
+      setAnchorLockBlockId((prevId) => {
+        if (!prevId) return blockId;
+        const prevIdx = latestActive.findIndex((b) => b.id === prevId);
+        return editedIdx >= prevIdx ? blockId : prevId;
+      });
+    },
+    [inputMode],
   );
 
   const handleGlobalShift = useCallback(
@@ -396,13 +549,18 @@ export function AlignLabPanel() {
         showToast('info', '当前轨道暂无歌词块可平移');
         return;
       }
-      setBlocks((prev) => shiftTimelineBlocks(prev, deltaSec));
+      const shifted = shiftTimelineBlocks(blocks, deltaSec);
+      setBlocks(shifted);
+      if (inputMode === 'lrc') {
+        setPlainLyricsDraft(buildAlignLyricsFromBlocks(shifted, 'lrc'));
+        setIsDraftManuallyEdited(false);
+      }
       showToast(
         'info',
         `已整体${deltaSec > 0 ? '延后' : '提前'} ${Math.abs(deltaSec).toFixed(1)}s`,
       );
     },
-    [blocks.length, showToast],
+    [blocks, inputMode, showToast],
   );
 
   // Switch between 'original' and 'vocals' with strict mutual exclusion and time sync
@@ -542,16 +700,18 @@ export function AlignLabPanel() {
       );
 
       if (auditionTrackMode === 'vocals' && vocalsAudioUrl) {
-        pause();
         const audio = vocalsAudioRef.current;
         if (audio) {
           audio.currentTime = clamped;
           audio.volume = safeClamp(volume, 0, 1);
           setVocalsCurrentTime(clamped);
           setVocalsSeekVersion((v) => v + 1);
-          void audio.play().catch(() => {
-            setIsVocalsPlaying(false);
-          });
+          if (isVocalsPlaying) {
+            pause();
+            void audio.play().catch(() => {
+              setIsVocalsPlaying(false);
+            });
+          }
         }
         return;
       }
@@ -564,6 +724,7 @@ export function AlignLabPanel() {
       auditionTrackMode,
       currentSongId,
       effectiveDurationSec,
+      isVocalsPlaying,
       pause,
       playSong,
       seek,
@@ -615,27 +776,59 @@ export function AlignLabPanel() {
       setInputMode(nextMode);
       if (nextMode === 'lrc') {
         setAlignStrategy('lrc_anchor');
-        setPlainLyricsDraft((prev) =>
-          !hasLrcTimestamps(prev) && hasLrcTimestamps(sourceLrcRaw) ? sourceLrcRaw : prev,
-        );
+        if (!isDraftManuallyEdited) {
+          setPlainLyricsDraft(buildAlignLyricsFromBlocks(blocks, 'lrc'));
+        }
       } else {
+        setAnchorLockBlockId(null);
         setAlignStrategy((prev) => (prev === 'lrc_anchor' ? 'tifa_global' : prev));
+        if (!isDraftManuallyEdited) {
+          setPlainLyricsDraft(buildAlignLyricsFromBlocks(blocks, 'txt'));
+        }
       }
     },
-    [sourceLrcRaw],
+    [blocks, isDraftManuallyEdited],
   );
 
   // Submit & poll AI alignment job
   const handleStartAlign = useCallback(async () => {
     if (!selectedSong) return;
-    const lyricsToSubmit =
-      inputMode === 'lrc'
-        ? plainLyricsDraft.trim()
-        : stripLrcTimestamps(plainLyricsDraft);
-    const cleanedPreview = stripLrcTimestamps(plainLyricsDraft);
-    if (!lyricsToSubmit || !cleanedPreview) {
-      showToast('warning', '待对齐歌词为空，请先输入或粘贴歌词文本');
+    // WYSIWYG single source of truth: strictly submit blocks.filter(b => !b.excluded)
+    // unless the user explicitly edited the draft textarea manually.
+    const lyricsToSubmit = isDraftManuallyEdited
+      ? inputMode === 'lrc'
+        ? plainLyricsDraft
+            .replace(/\r\n/g, '\n')
+            .replace(/\r/g, '\n')
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .join('\n')
+        : stripLrcTimestamps(plainLyricsDraft)
+      : buildAlignLyricsFromBlocks(blocks, inputMode);
+
+    const effectiveTotalLines = isDraftManuallyEdited
+      ? stripLrcTimestamps(lyricsToSubmit)
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean).length
+      : blocks.filter((b) => !b.excluded).length;
+
+    if (!lyricsToSubmit || effectiveTotalLines === 0) {
+      showToast('warning', '待对齐歌词为空，请先还原至少一句歌词或粘贴歌词文本');
       return;
+    }
+
+    let refineFromLine: number | undefined;
+    if (inputMode === 'lrc' && lockedLineNumber !== null) {
+      if (lockedLineNumber >= effectiveTotalLines) {
+        showToast(
+          'warning',
+          '已锁定至最后一句，无后续待重跑歌词（请清除锚点锁定或前移锁定句）',
+        );
+        return;
+      }
+      refineFromLine = lockedLineNumber + 1;
     }
 
     const effectiveStrategy: AlignStrategy =
@@ -686,6 +879,7 @@ export function AlignLabPanel() {
           offsetSec,
           inputMode,
           alignStrategy: effectiveStrategy,
+          refineFromLine,
         },
         controller.signal,
       );
@@ -726,19 +920,18 @@ export function AlignLabPanel() {
       setAuditionTrackMode('original');
       setVocalsCurrentTime(0);
 
+      const nextBlocks = buildTimelineBlocksFromAlignResult(
+        result.lines,
+        result.durationSec || effectiveDurationSec,
+      );
       setPreAlignSnapshot(snapshot);
       setAlignResult(result);
       setSourceLrcRaw(result.alignedLrcRaw);
-      if (inputMode === 'lrc') {
-        setPlainLyricsDraft(result.alignedLrcRaw);
-      }
+      setPlainLyricsDraft(buildAlignLyricsFromBlocks(nextBlocks, inputMode));
+      setIsDraftManuallyEdited(false);
       setRestoredLineIds([]);
-      setBlocks(
-        buildTimelineBlocksFromAlignResult(
-          result.lines,
-          result.durationSec || effectiveDurationSec,
-        ),
-      );
+      setAnchorLockBlockId(null);
+      setBlocks(nextBlocks);
       setIsAligning(false);
 
       showToast(
@@ -758,8 +951,19 @@ export function AlignLabPanel() {
         }
         return;
       }
-      const message =
+      const rawMessage =
         err instanceof Error ? err.message : 'AI 对齐请求失败，请检查后端状态';
+      const isNetworkDisconnect =
+        err instanceof TypeError ||
+        /failed to fetch|networkerror|load failed|fetch/i.test(rawMessage);
+      const message = isNetworkDisconnect
+        ? '无法连接对齐后端（服务可能已关闭或连接已断开）'
+        : rawMessage;
+      if (isNetworkDisconnect) {
+        setHealthInfo(null);
+        setEngineStatus('offline');
+        setEngineError(message);
+      }
       setIsAligning(false);
       setJobError(message);
       showToast('error', message);
@@ -771,7 +975,9 @@ export function AlignLabPanel() {
     effectiveDurationSec,
     healthInfo?.whisperReady,
     inputMode,
+    isDraftManuallyEdited,
     language,
+    lockedLineNumber,
     offsetSec,
     plainLyricsDraft,
     preset,
@@ -813,19 +1019,23 @@ export function AlignLabPanel() {
     setSourceLrcRaw(preAlignSnapshot.sourceLrcRaw);
     setRestoredLineIds(preAlignSnapshot.restoredLineIds);
     setBlocks(preAlignSnapshot.blocks);
+    setPlainLyricsDraft(buildAlignLyricsFromBlocks(preAlignSnapshot.blocks, inputMode));
+    setIsDraftManuallyEdited(false);
     setAlignResult(null);
     setPreAlignSnapshot(null);
+    setAnchorLockBlockId(null);
     showToast('info', '已撤销 AI 对齐结果，恢复至对齐前轨道快照');
-  }, [preAlignSnapshot, showToast, stopVocalsAudio]);
+  }, [inputMode, preAlignSnapshot, showToast, stopVocalsAudio]);
 
   const handleWriteBack = useCallback(() => {
     if (!selectedSong) return;
-    if (blocks.length === 0) {
-      showToast('warning', '当前轨道暂无歌词时间块，无法写回曲库');
+    const activeBlocks = blocks.filter((b) => !b.excluded);
+    if (activeBlocks.length === 0) {
+      showToast('warning', '当前轨道暂无可保存的有效歌词块，请先还原至少一句歌词');
       return;
     }
     const standardLrc = serializeLrc(
-      blocks.map((b) => ({
+      activeBlocks.map((b) => ({
         timeSec: Math.max(0, safeFinite(b.beginSec, 0)),
         text: b.text,
       })),
@@ -834,7 +1044,7 @@ export function AlignLabPanel() {
     setSourceLrcRaw(standardLrc);
     showToast(
       'success',
-      `已将 ${blocks.length} 句校准时间轴写回《${selectedSong.title}》并同步全局播放器`,
+      `已将 ${activeBlocks.length} 句校准时间轴写回《${selectedSong.title}》并同步全局播放器`,
     );
   }, [selectedSong, blocks, updateSongLyrics, showToast]);
 
@@ -842,7 +1052,9 @@ export function AlignLabPanel() {
     Boolean(selectedSong) &&
     engineStatus === 'online' &&
     !isAligning &&
-    stripLrcTimestamps(plainLyricsDraft).length > 0;
+    (isDraftManuallyEdited
+      ? stripLrcTimestamps(plainLyricsDraft).length > 0
+      : totalActiveLines > 0);
 
   return (
     <section className="space-y-3.5 pb-32">
@@ -860,7 +1072,7 @@ export function AlignLabPanel() {
         className="hidden"
       />
 
-      {/* Top Toolbar: Song Selection, Import, Credit Filter, Shift, Write-back */}
+      {/* Top Toolbar: Song Selection, Import, Credit Filter & Global Shift */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -868,154 +1080,160 @@ export function AlignLabPanel() {
         }}
         onDragLeave={() => setIsDropHover(false)}
         onDrop={handleDropFiles}
-        className={`glass-panel relative z-20 rounded-3xl p-4 transition ${isDropHover ? 'ring-2 ring-rose-400' : ''}`}
+        className={`glass-panel relative z-20 space-y-3 rounded-3xl p-4 transition ${isDropHover ? 'ring-2 ring-rose-400' : ''}`}
       >
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-2">
-              <span className="accent-soft-bg accent-text inline-flex h-8 w-8 items-center justify-center rounded-xl">
-                <SlidersHorizontal className="h-4 w-4" />
-              </span>
-              <div className="relative flex items-center">
-                <ListMusic className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
-                <select
-                  value={selectedSong?.id ?? ''}
-                  onChange={(e) => handleSelectSong(e.target.value)}
-                  aria-label="选择曲库歌曲"
-                  className="max-w-[260px] rounded-xl border border-slate-200/80 bg-white/75 py-2 pl-8 pr-3 text-xs font-semibold text-slate-800 outline-none transition focus:border-rose-400 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
-                >
-                  {songs.map((song) => (
-                    <option key={song.id} value={song.id}>
-                      {song.title} — {song.artist}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept=".mp3,.wav,.ogg,.m4a,.flac,.lrc,.txt,audio/*,text/plain"
-              onChange={handleFileInputChange}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="支持多选或直接拖入同名音频与 .lrc/.txt 文件自动配对"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
-            >
-              <FolderUp className="h-3.5 w-3.5" />
-              <span>导入本地素材（支持拖入配对）</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setIsFilterPopoverOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/75 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+        {/* Row 1: Wide Song Selector + Local Import */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span className="accent-soft-bg accent-text inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl">
+              <SlidersHorizontal className="h-4 w-4" />
+            </span>
+            <div className="relative flex min-w-0 flex-1 items-center sm:max-w-[520px]">
+              <ListMusic className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
+              <select
+                value={selectedSong?.id ?? ''}
+                onChange={(e) => handleSelectSong(e.target.value)}
+                aria-label="选择曲库歌曲"
+                title={
+                  selectedSong
+                    ? `${selectedSong.title} — ${selectedSong.artist}`
+                    : '选择曲库歌曲'
+                }
+                className="w-full min-w-0 rounded-xl border border-slate-200/80 bg-white/75 py-2 pl-8 pr-3 text-xs font-semibold text-slate-800 outline-none transition focus:border-rose-400 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
               >
-                <Filter className="accent-text h-3.5 w-3.5" />
-                <span>
-                  {creditCandidates.length === 0
-                    ? '未检测到头尾制作信息'
-                    : filteredOutCount > 0
-                      ? `已过滤 ${filteredOutCount} 行制作信息 · 点击恢复`
-                      : `已恢复全部 ${creditCandidates.length} 行制作信息 · 点击调整`}
-                </span>
-              </button>
-              {isFilterPopoverOpen && (
-                <div className="glass-panel absolute left-0 top-full z-30 mt-2 w-[300px] rounded-2xl border border-slate-200/80 p-3.5 shadow-2xl sm:w-[380px] dark:border-white/15">
-                  <div className="flex items-center justify-between border-b border-slate-200/70 pb-2 dark:border-white/10">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                      制作人员头尾杂质过滤（可逆恢复）
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsFilterPopoverOpen(false)}
-                      aria-label="关闭制作信息过滤浮层"
-                      title="关闭制作信息过滤浮层"
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                  {creditCandidates.length === 0 ? (
-                    <p className="py-3 text-xs text-slate-500 dark:text-slate-400">
-                      当前歌词首尾 10 行未发现作词、作曲、编曲、混音或版权声明等冗余行。
-                    </p>
-                  ) : (
-                    <div className="mt-2.5 max-h-56 space-y-2 overflow-y-auto pr-1">
-                      {creditCandidates.map((line) => {
-                        const isRestored = restoredIdSet.has(line.id);
-                        return (
-                          <div
-                            key={line.id}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-white/60 px-2.5 py-2 dark:border-white/10 dark:bg-white/5"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
-                                {line.rawLine}
-                              </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                第 {line.lineNumber} 行 · {line.creditReason}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleRestoreCredit(line.id)}
-                              aria-label={isRestored ? '重新过滤该行' : '恢复该行到轨道'}
-                              title={isRestored ? '重新过滤该行' : '恢复该行到轨道'}
-                              className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
-                                isRestored
-                                  ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
-                                  : 'accent-soft-bg accent-text hover:opacity-90'
-                              }`}
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                              <span>{isRestored ? '已恢复' : '恢复'}</span>
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/60 p-1 dark:border-white/15 dark:bg-white/5">
-              <span className="border-r border-slate-200/80 px-2 text-[11px] font-bold text-slate-600 dark:border-white/15 dark:text-slate-300">
-                整体平移
-              </span>
-              {([-1.0, -0.5, 0.5, 1.0] as const).map((delta) => (
-                <button
-                  key={delta}
-                  type="button"
-                  onClick={() => handleGlobalShift(delta)}
-                  className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 font-mono text-[11px] font-semibold text-slate-700 transition hover:bg-slate-900/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-slate-200 dark:hover:bg-white/10"
-                >
-                  {delta < 0 ? (
-                    <Minus className="h-2.5 w-2.5" />
-                  ) : (
-                    <Plus className="h-2.5 w-2.5" />
-                  )}
-                  <span>{Math.abs(delta).toFixed(1)}s</span>
-                </button>
-              ))}
+                {songs.map((song) => (
+                  <option key={song.id} value={song.id}>
+                    {song.title} — {song.artist}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".mp3,.wav,.ogg,.m4a,.flac,.lrc,.txt,audio/*,text/plain"
+            onChange={handleFileInputChange}
+            className="hidden"
+          />
           <button
             type="button"
-            onClick={handleWriteBack}
-            className="accent-btn inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold text-white shadow-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+            onClick={() => fileInputRef.current?.click()}
+            title="支持多选或直接拖入同名音频与 .lrc/.txt 文件自动配对"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/70 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
           >
-            <CheckCircle2 className="h-4 w-4" />
-            <span>一键写回曲库并同步播放器</span>
+            <FolderUp className="h-3.5 w-3.5" />
+            <span>导入本地素材（支持拖入配对）</span>
           </button>
+        </div>
+
+        {/* Row 2: Credit Filter & Global Shift */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200/70 pt-2.5 dark:border-white/10">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsFilterPopoverOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/75 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+            >
+              <Filter className="accent-text h-3.5 w-3.5" />
+              <span>
+                {creditCandidates.length === 0
+                  ? '未检测到头尾制作信息'
+                  : filteredOutCount > 0
+                    ? `已过滤 ${filteredOutCount} 行制作信息 · 点击恢复`
+                    : `已恢复全部 ${creditCandidates.length} 行制作信息 · 点击调整`}
+              </span>
+            </button>
+            {isFilterPopoverOpen && (
+              <div className="glass-panel absolute left-0 top-full z-30 mt-2 w-[300px] rounded-2xl border border-slate-200/80 p-3.5 shadow-2xl sm:w-[380px] dark:border-white/15">
+                <div className="flex items-center justify-between border-b border-slate-200/70 pb-2 dark:border-white/10">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                    制作人员头尾杂质过滤（可逆恢复）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsFilterPopoverOpen(false)}
+                    aria-label="关闭制作信息过滤浮层"
+                    title="关闭制作信息过滤浮层"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                {creditCandidates.length === 0 ? (
+                  <p className="py-3 text-xs text-slate-500 dark:text-slate-400">
+                    当前歌词首尾 10 行未发现作词、作曲、编曲、混音或版权声明等冗余行。
+                  </p>
+                ) : (
+                  <div className="mt-2.5 max-h-56 space-y-2 overflow-y-auto pr-1">
+                    {creditCandidates.map((line) => {
+                      const matchedBlock = blockByIdMap.get(line.id);
+                      const isRestored = matchedBlock
+                        ? !matchedBlock.excluded
+                        : restoredIdSet.has(line.id);
+                      const reasonText =
+                        line.headColonReason ||
+                        line.titleMatchReason ||
+                        line.creditReason ||
+                        '疑似杂质行';
+                      return (
+                        <div
+                          key={line.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-white/60 px-2.5 py-2 dark:border-white/10 dark:bg-white/5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
+                              {line.rawLine}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              第 {line.lineNumber} 行 · {reasonText}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRestoreCredit(line.id)}
+                            aria-label={isRestored ? '重新过滤该行' : '恢复该行到轨道'}
+                            title={isRestored ? '重新过滤该行' : '恢复该行到轨道'}
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                              isRestored
+                                ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
+                                : 'accent-soft-bg accent-text hover:opacity-90'
+                            }`}
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>{isRestored ? '已恢复' : '恢复'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/60 p-1 dark:border-white/15 dark:bg-white/5">
+            <span className="border-r border-slate-200/80 px-2 text-[11px] font-bold text-slate-600 dark:border-white/15 dark:text-slate-300">
+              整体平移
+            </span>
+            {([-1.0, -0.5, 0.5, 1.0] as const).map((delta) => (
+              <button
+                key={delta}
+                type="button"
+                onClick={() => handleGlobalShift(delta)}
+                className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 font-mono text-[11px] font-semibold text-slate-700 transition hover:bg-slate-900/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-slate-200 dark:hover:bg-white/10"
+              >
+                {delta < 0 ? (
+                  <Minus className="h-2.5 w-2.5" />
+                ) : (
+                  <Plus className="h-2.5 w-2.5" />
+                )}
+                <span>{Math.abs(delta).toFixed(1)}s</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -1041,12 +1259,14 @@ export function AlignLabPanel() {
         onAlignStrategyChange={setAlignStrategy}
         activeTimeSec={activeTimeSec}
         plainLyricsDraft={plainLyricsDraft}
-        onPlainLyricsDraftChange={setPlainLyricsDraft}
-        onResetPlainLyricsFromTrack={() =>
-          setPlainLyricsDraft(
-            inputMode === 'lrc' ? sourceLrcRaw : stripLrcTimestamps(sourceLrcRaw),
-          )
-        }
+        onPlainLyricsDraftChange={(next) => {
+          setPlainLyricsDraft(next);
+          setIsDraftManuallyEdited(true);
+        }}
+        onResetPlainLyricsFromTrack={() => {
+          setPlainLyricsDraft(buildAlignLyricsFromBlocks(blocks, inputMode));
+          setIsDraftManuallyEdited(false);
+        }}
         isAligning={isAligning}
         activeJob={activeJob}
         jobError={jobError}
@@ -1058,6 +1278,9 @@ export function AlignLabPanel() {
         canUndoAlign={preAlignSnapshot !== null}
         onUndoAlign={handleUndoAlign}
         onAuditionAt={handleAuditionAt}
+        lockedLineNumber={lockedLineNumber}
+        totalActiveLines={totalActiveLines}
+        onClearAnchorLock={handleClearAnchorLock}
       />
 
       {/* Multi-Track Waveform & Lyric Block Canvas */}
@@ -1066,6 +1289,13 @@ export function AlignLabPanel() {
         blocks={blocks}
         beforeBlocks={preAlignSnapshot ? preAlignSnapshot.blocks : null}
         onBlocksChange={setBlocks}
+        onBlockDragEnd={handleBlockDragEnd}
+        onToggleBlockExcluded={handleToggleBlockExcluded}
+        canLockAnchor={inputMode === 'lrc'}
+        anchorLockBlockId={inputMode === 'lrc' ? anchorLockBlockId : null}
+        lockedBlockIds={lockedBlockIds}
+        lockedLineNumber={lockedLineNumber}
+        onToggleAnchorLock={handleToggleAnchorLock}
         onWriteBack={handleWriteBack}
         activeBlockIndex={activeBlockIndex}
         activeTimeSec={activeTimeSec}
@@ -1088,6 +1318,12 @@ export function AlignLabPanel() {
         blocks={blocks}
         activeBlockIndex={activeBlockIndex}
         onAuditionAt={handleAuditionAt}
+        onToggleBlockExcluded={handleToggleBlockExcluded}
+        canLockAnchor={inputMode === 'lrc'}
+        anchorLockBlockId={inputMode === 'lrc' ? anchorLockBlockId : null}
+        lockedBlockIds={lockedBlockIds}
+        lockedLineNumber={lockedLineNumber}
+        onToggleAnchorLock={handleToggleAnchorLock}
       />
     </section>
   );

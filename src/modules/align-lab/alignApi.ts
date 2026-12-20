@@ -30,6 +30,7 @@ export interface SubmitAlignJobPayload {
   offsetSec: number;
   inputMode?: AlignInputMode;
   alignStrategy?: AlignStrategy;
+  refineFromLine?: number | null;
 }
 
 export interface PollAlignJobOptions {
@@ -158,12 +159,48 @@ async function extractErrorMessage(
 export async function checkAlignHealth(
   baseUrl: string,
   signal?: AbortSignal,
+  timeoutMs = 4500,
 ): Promise<AlignHealthResponse> {
   const endpoint = `${normalizeAlignBaseUrl(baseUrl)}/health`;
-  const response = await fetch(endpoint, {
-    method: 'GET',
-    signal,
-  });
+  const timeoutController = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    timeoutController.abort();
+  };
+  if (signal) {
+    if (signal.aborted) {
+      timeoutController.abort();
+    } else {
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer =
+    timeoutMs > 0
+      ? globalThis.setTimeout(() => {
+          timedOut = true;
+          timeoutController.abort();
+        }, timeoutMs)
+      : null;
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: timeoutController.signal,
+    });
+  } catch (err) {
+    if (timedOut) {
+      throw new Error('对齐后端健康检查超时，服务可能已关闭或网络不可达');
+    }
+    throw err;
+  } finally {
+    if (timer !== null) globalThis.clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
+
   if (!response.ok) {
     throw new Error(await extractErrorMessage(response, '对齐引擎健康检查失败'));
   }
@@ -244,6 +281,15 @@ export async function submitAlignJob(
   );
   formData.append('inputMode', payload.inputMode ?? 'txt');
   formData.append('alignStrategy', payload.alignStrategy ?? 'tifa_global');
+  if (
+    payload.inputMode === 'lrc' &&
+    payload.refineFromLine !== undefined &&
+    payload.refineFromLine !== null &&
+    Number.isInteger(payload.refineFromLine) &&
+    payload.refineFromLine >= 1
+  ) {
+    formData.append('refineFromLine', String(payload.refineFromLine));
+  }
 
   const endpoint = `${normalizeAlignBaseUrl(baseUrl)}/api/align/jobs`;
   const response = await fetch(endpoint, {

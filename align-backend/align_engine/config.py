@@ -9,10 +9,37 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+
+def _load_dotenv(env_path: Path | None = None) -> None:
+    """Load key=value pairs from align-backend/.env into os.environ without third-party deps."""
+    path = env_path or (Path(__file__).resolve().parent.parent / ".env")
+    if not path.is_file():
+        return
+    try:
+        content = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, raw_val = line.partition("=")
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[7:].strip()
+        if not key:
+            continue
+        val = raw_val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        os.environ.setdefault(key, val)
+
+
+_load_dotenv()
+
+
 # Default local paths (all overridable via environment variables for portability)
 def _default_models_base() -> Path:
-    if os.name == "nt":
-        return Path(r"D:\build\align-models")
     drive_models = Path("/content/drive/MyDrive/echo-align-models")
     if Path("/content/drive/MyDrive").is_dir():
         return drive_models
@@ -23,8 +50,6 @@ def _default_tifa_root() -> Path:
     env_val = os.environ.get("TIFA_ROOT")
     if env_val:
         return Path(env_val)
-    if os.name == "nt":
-        return Path(r"D:\APP_Convenient\winui\backend\models\tifa")
     return _default_models_base() / "tifa"
 
 
@@ -32,8 +57,6 @@ def _default_separator_model_dir() -> Path:
     env_val = os.environ.get("SEPARATOR_MODEL_DIR")
     if env_val:
         return Path(env_val)
-    if os.name == "nt":
-        return Path(r"D:\build\align-models")
     return _default_models_base() / "separator"
 
 
@@ -41,8 +64,6 @@ def _default_cache_dir() -> Path:
     env_val = os.environ.get("ALIGN_CACHE_DIR")
     if env_val:
         return Path(env_val)
-    if os.name == "nt":
-        return Path(r"D:\build\align-cache")
     if Path("/content").is_dir():
         return Path("/content/echo-align-cache")
     return Path.home() / ".cache" / "echo-align" / "cache"
@@ -52,8 +73,6 @@ def _default_upload_dir() -> Path:
     env_val = os.environ.get("ALIGN_UPLOAD_DIR")
     if env_val:
         return Path(env_val)
-    if os.name == "nt":
-        return Path(r"D:\build\align-uploads")
     if Path("/content").is_dir():
         return Path("/content/echo-align-uploads")
     return Path.home() / ".cache" / "echo-align" / "uploads"
@@ -63,10 +82,6 @@ def _default_whisper_model_dir() -> Path:
     env_val = os.environ.get("WHISPER_MODEL_DIR")
     if env_val:
         return Path(env_val)
-    if os.name == "nt":
-        return Path(
-            r"C:\Users\游戏糕手灵御\AppData\Local\Lyric2TTML\models\hf_cache\models--Systran--faster-whisper-large-v3\snapshots\modelscope-v1"
-        )
     return _default_models_base() / "faster-whisper-large-v3"
 
 
@@ -124,13 +139,7 @@ def resolve_ffmpeg_bin() -> str:
     except Exception:
         pass
 
-    if os.name == "nt":
-        fallback = Path(
-            r"D:\build\asr-venv\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-v9.0.2.exe"
-        )
-        if fallback.is_file():
-            return str(fallback)
-    else:
+    if os.name != "nt":
         for candidate in ("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"):
             if Path(candidate).is_file():
                 return candidate

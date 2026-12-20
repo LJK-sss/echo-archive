@@ -107,6 +107,7 @@ async def create_align_job(
     stripBilingual: bool = Form(True),
     inputMode: str = Form("txt"),
     alignStrategy: str = Form("tifa_global"),
+    refineFromLine: Optional[int] = Form(None),
 ) -> Dict[str, Any]:
     if preset not in PRESET_MODELS:
         raise HTTPException(
@@ -135,6 +136,8 @@ async def create_align_job(
         )
     if offsetSec < 0.0:
         raise HTTPException(status_code=400, detail="offsetSec 不能为负数")
+    if refineFromLine is not None and refineFromLine < 1:
+        raise HTTPException(status_code=400, detail="refineFromLine 必须为 >= 1 的行号（1-based）")
     if not lyrics.strip():
         raise HTTPException(status_code=400, detail="lyrics 不能为空")
 
@@ -168,6 +171,7 @@ async def create_align_job(
         strip_bilingual=stripBilingual,
         input_mode=inputMode,
         align_strategy=alignStrategy,
+        refine_from_line=refineFromLine,
     )
     return {
         "jobId": job.jobId,

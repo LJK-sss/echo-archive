@@ -406,6 +406,12 @@ def main(argv: Optional[list[str]] = None) -> None:
                     print(f"  公网地址 : {url}", flush=True)
                     print(f"  健康检查 : {url}/health", flush=True)
                     print("=" * 68 + "\n", flush=True)
+            elif "precheck complete" in line:
+                url = public_url_holder["url"]
+                _banner("🚀 公网 HTTPS 地址已就绪（复制到 Vercel 前端即可使用）")
+                print(f"  公网地址 : {url}", flush=True)
+                print(f"  健康检查 : {url}/health", flush=True)
+                print("=" * 68 + "\n", flush=True)
 
         _stream_output(tunnel_proc, "tunnel", on_line=_on_tunnel_line)
 

@@ -148,7 +148,7 @@ test('模拟对轴任务：健康检查、提交、轮询、完成、撤销、�
   await page.screenshot({ path: 'test-results/align-mock/01-completed.png' });
 
   // 写回：曲库中当前曲目（song-01）的歌词变为模拟结果
-  await page.getByRole('button', { name: '一键写回曲库并同步播放器' }).click();
+  await page.getByRole('button', { name: '保存当前可编辑轨道歌词并写回曲库' }).click();
   await expect(page.getByText(/已将 2 句校准时间轴写回《/)).toBeVisible();
   const saved = await page.evaluate(
     () =>

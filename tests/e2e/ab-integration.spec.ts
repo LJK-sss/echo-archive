@@ -202,7 +202,7 @@ test('A/B 联调：曲库、队列、歌词、对轴共用 ID，写回只改选�
     .filter({ has: page.locator('svg.lucide-plus') })
     .filter({ hasText: '0.5s' })
     .click();
-  await page.getByRole('button', { name: '一键写回曲库并同步播放器' }).click();
+  await page.getByRole('button', { name: '保存当前可编辑轨道歌词并写回曲库' }).click();
   await expect(page.getByText(/已将 2 句校准时间轴写回《ab-alpha》/)).toBeVisible();
   await page.screenshot({ path: shots + '/04-align-writeback.png' });
 

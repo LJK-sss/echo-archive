@@ -101,17 +101,18 @@ align-backend/
 
 `Content-Type: multipart/form-data`
 
-| 字段             | 类型    | 默认值          | 说明                                                                                                                                                                                        |
-| ---------------- | ------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `audio`          | File    | 必填            | 音频文件（`.mp3` / `.wav` / `.m4a` / `.flac` 等）                                                                                                                                           |
-| `lyrics`         | string  | 必填            | 纯文本歌词或 LRC 文本                                                                                                                                                                       |
-| `separateVocals` | boolean | `true`          | 是否开启人声分离（干声可设为 `false` 跳过）                                                                                                                                                 |
-| `preset`         | string  | `"fast"`        | `"fast"` 或 `"hq"`                                                                                                                                                                          |
-| `language`       | string  | `"zh"`          | `"zh"` / `"zh+en"` / `"ja"` / `"yue"`                                                                                                                                                       |
-| `offsetSec`      | number  | `0.0`           | 前奏裁剪偏移（秒），对齐后时间戳统一回加                                                                                                                                                    |
-| `stripBilingual` | boolean | `true`          | 是否自动剥离非国语歌曲的双语中文译文并在对齐后回填（支持斜杠同行与交替行格式）                                                                                                              |
-| `inputMode`      | string  | `"txt"`         | 输入类型：`"txt"`（纯文本）或 `"lrc"`（保留原 LRC 时间戳作为粗锚点）                                                                                                                        |
-| `alignStrategy`  | string  | `"tifa_global"` | 对齐策略：`"tifa_global"`（全局对齐）、`"lrc_anchor"`（基于 LRC ±3.0s 分窗精修，锚点不足自动回退）、`"whisper_tifa"`（本地 `faster-whisper-large-v3` VAD 锚点 + 错歌快筛 + 分窗 TIFA 精修） |
+| 字段             | 类型            | 默认值          | 说明                                                                                                                                                                                                                           |
+| ---------------- | --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `audio`          | File            | 必填            | 音频文件（`.mp3` / `.wav` / `.m4a` / `.flac` 等）                                                                                                                                                                              |
+| `lyrics`         | string          | 必填            | 纯文本歌词或 LRC 文本                                                                                                                                                                                                          |
+| `separateVocals` | boolean         | `true`          | 是否开启人声分离（干声可设为 `false` 跳过）                                                                                                                                                                                    |
+| `preset`         | string          | `"fast"`        | `"fast"` 或 `"hq"`                                                                                                                                                                                                             |
+| `language`       | string          | `"zh"`          | `"zh"` / `"zh+en"` / `"ja"` / `"yue"`                                                                                                                                                                                          |
+| `offsetSec`      | number          | `0.0`           | 前奏裁剪偏移（秒），对齐后时间戳统一回加                                                                                                                                                                                       |
+| `stripBilingual` | boolean         | `true`          | 是否自动剥离非国语歌曲的双语中文译文并在对齐后回填（支持斜杠同行与交替行格式）                                                                                                                                                 |
+| `inputMode`      | string          | `"txt"`         | 输入类型：`"txt"`（纯文本）或 `"lrc"`（保留原 LRC 时间戳作为粗锚点）                                                                                                                                                           |
+| `alignStrategy`  | string          | `"tifa_global"` | 对齐策略：`"tifa_global"`（全局对齐）、`"lrc_anchor"`（自动清洗瞬移/倒挂/塌缩坏锚点 + 未锁定时 `±2.0s` 防跑飞护栏，锚点不足自动回退）、`"whisper_tifa"`（本地 `faster-whisper-large-v3` VAD 锚点 + 错歌快筛 + 分窗 TIFA 精修） |
+| `refineFromLine` | integer \| null | `null`          | 可选（1-based，需配合 `inputMode="lrc"`，范围 `1..有效歌词行数`）：锁定前 `refineFromLine - 1` 句原时间戳（0 秒改动），以最后一句锁定锚点为起点只对第 `refineFromLine` 句至歌尾重新对齐                                        |
 
 立即返回 **HTTP `202 Accepted`**：
 

@@ -1,6 +1,6 @@
 # `src/` 核心文件地图（FILE_MAP）
 
-以下列出 `src/` 目录下全部核心源码文件（共 26 个，不含 `src/tests/` 测试文件与 `src/vite-env.d.ts`），按职责分组并用一句话说明各自负责的界面或功能：
+以下列出 `src/` 目录下全部核心源码文件（共 30 个，不含 `src/tests/` 测试文件与 `src/vite-env.d.ts`），按职责分组并用一句话说明各自负责的界面或功能：
 
 ## 入口与全局框架
 
@@ -53,15 +53,19 @@
 
 ## 自动对轴实验室模块（`modules/align-lab`）
 
-| 文件路径                                        | 负责的界面 / 功能                                                                                                                      |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/modules/align-lab/AlignLabPanel.tsx`       | 自动对轴主工作台容器，负责选歌、本地音频与歌词自动配对导入、AI 自动对轴任务流控制、整体平移及写回曲库。                                |
-| `src/modules/align-lab/AiAlignControlPanel.tsx` | AI 自动对轴参数与状态面板，提供服务地址配置、分离策略/模型预设/语种/前奏偏移、TXT/LRC 模式切换、6 阶段进度条与体检异常快捷跳转。       |
-| `src/modules/align-lab/alignApi.ts`             | 对轴后端 HTTP 客户端，封装 `/health` 检测、任务提交、状态轮询、真取消请求及人声流地址拼接。                                            |
-| `src/modules/align-lab/MultiTrackCanvas.tsx`    | 多轨横向滚动与缩放时间轴组件，负责 60fps 插值播放指针、标尺/混音与纯人声响度渲染、对轴前后双歌词对比轨、原曲/干声 A/B 试听及拖拽吸附。 |
-| `src/modules/align-lab/LrcPreviewPanel.tsx`     | 实时标准 LRC 预览面板，负责同步高亮当前播放句并支持点击任意预览行立即跳转试听。                                                        |
-| `src/modules/align-lab/alignEngine.ts`          | 对轴纯逻辑与工具引擎，集中封装 LRC 解析建块、25ms RMS 对比度拉伸与波谷检测、吸附计算及本地素材解析。                                   |
-| `src/modules/align-lab/types.ts`                | 对轴工作台 TypeScript 类型契约，集中定义 `ParsedSourceLine`、`TimelineBlock`、`DragState` 与可扩展响度轨道数据接口。                   |
+| 文件路径                                           | 负责的界面 / 功能                                                                                                                |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `src/modules/align-lab/AlignLabPanel.tsx`          | 自动对轴主工作台容器，负责选歌、本地音频与歌词自动配对导入、AI 自动对轴任务流控制、整体平移及写回曲库。                          |
+| `src/modules/align-lab/AiAlignControlPanel.tsx`    | AI 自动对轴参数与状态面板，提供服务地址配置、分离策略/模型预设/语种/前奏偏移、TXT/LRC 模式切换、6 阶段进度条与体检异常快捷跳转。 |
+| `src/modules/align-lab/alignApi.ts`                | 对轴后端 HTTP 客户端，封装 `/health` 检测、任务提交、状态轮询、真取消请求及人声流地址拼接。                                      |
+| `src/modules/align-lab/MultiTrackCanvas.tsx`       | 多轨横向滚动与缩放时间轴组件，负责组织对轴前后双歌词对比轨、原曲/干声 A/B 试听、拖拽吸附与缩放平移交互。                         |
+| `src/modules/align-lab/canvas/drawTracks.ts`       | 时间轴纯 Canvas 2D 绘制模块，导出轨道高度常量以及时间尺刻度、原曲 25ms RMS 响度包络与纯人声叠加层的绘制函数。                    |
+| `src/modules/align-lab/canvas/usePlaybackSync.ts`  | 时间轴播放同步与平滑滚屏自定义 Hook，封装 60fps 播放头插值循环、可见时间窗更新与缓动滚屏控制。                                   |
+| `src/modules/align-lab/LrcPreviewPanel.tsx`        | 实时标准 LRC 预览面板，负责同步高亮当前播放句并支持点击任意预览行立即跳转试听。                                                  |
+| `src/modules/align-lab/alignEngine.ts`             | 对轴纯逻辑与工具引擎入口，汇总导出 LRC 解析建块、响度波谷与吸附计算、异常诊断及本地素材解析能力。                                |
+| `src/modules/align-lab/engine/audioRms.ts`         | 音频响度分析纯函数模块，负责 25ms RMS 提取、对比度归一化、兜底包络生成、能量波谷检测与吸附点计算。                               |
+| `src/modules/align-lab/engine/alignResultUtils.ts` | 对轴文本与结果转换工具，负责 LRC 时间戳剥离/校验、演职员表识别、对轴结果映射为时间块及前后偏移统计。                             |
+| `src/modules/align-lab/types.ts`                   | 对轴工作台 TypeScript 类型契约，集中定义 `ParsedSourceLine`、`TimelineBlock`、`DragState` 与可扩展响度轨道数据接口。             |
 
 ## 工具库（`utils`）
 
