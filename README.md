@@ -5,6 +5,8 @@
 
 ## 项目文档与原型入口
 
+[团队报告](docs/project-report.md) · [成员 B 报告](docs/member-b-report.md) · [答辩演练与样例](docs/defense.md)
+
 - 新环境安装依赖后运行 `npm run setup:semantic` 准备本地中文模型。详见[智能分析与语义记忆](docs/智能分析与语义记忆.md)。
 
 - **规划与 2 人防冲突分工书：** [`PROJECT_PLAN.md`](./PROJECT_PLAN.md)
@@ -19,6 +21,8 @@
 - **测试与工程规范：** Vitest + Testing Library + Playwright + ESLint v9 + Prettier
 
 ## 快速启动
+
+> 浏览器测试独占 5197 端口并串行运行。若已安装 Chrome，可在 PowerShell 设置 `$env:ECHO_BROWSER = "chrome"` 后运行 `npm run test:e2e -- --reporter=line`，无需另装 Chromium。
 
 > Windows PowerShell 若受执行策略限制，请使用 `npm.cmd` 替代 `npm`。
 
