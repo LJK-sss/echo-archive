@@ -24,6 +24,7 @@ MyDrive/
 ```
 
 ### 关于 TIFA 的说明（必须上传）
+
 - Colab 容器无法访问你本机的 `D:\APP_Convenient\winui\backend\models\tifa`。
 - 请直接把本机 `D:\APP_Convenient\winui\backend\models\tifa` **整个文件夹**压缩或直接拖拽上传到 Google Drive 的 `MyDrive/echo-align-models/tifa/`（总大小仅约 160 MB）。
 - 上传后确保存在 `/content/drive/MyDrive/echo-align-models/tifa/runtime/infer.py` 和 `/content/drive/MyDrive/echo-align-models/tifa/model.pt`。
@@ -35,14 +36,14 @@ MyDrive/
 
 `align_engine/config.py` 已针对 Linux/Colab 自动切换默认路径（Windows 本地开发默认路径保持不变），也可通过环境变量自定义：
 
-| 环境变量 | Colab 默认值 | 说明 |
-| --- | --- | --- |
-| `TIFA_ROOT` | `/content/drive/MyDrive/echo-align-models/tifa` | TIFA 推理代码与 `model.pt` 根目录 |
-| `SEPARATOR_MODEL_DIR` | `/content/drive/MyDrive/echo-align-models/separator` | `audio-separator` 人声分离模型缓存目录 |
-| `WHISPER_MODEL_DIR` | `/content/drive/MyDrive/echo-align-models/faster-whisper-large-v3` | `faster-whisper-large-v3` 本地模型目录 |
-| `ALIGN_CACHE_DIR` | `/content/echo-align-cache` | 转码与人声 WAV 临时缓存 |
-| `ALIGN_UPLOAD_DIR` | `/content/echo-align-uploads` | 上传音频临时目录 |
-| `FFMPEG_BIN` | 自动检测系统 `ffmpeg`（`shutil.which("ffmpeg")`）或 `imageio-ffmpeg` | FFmpeg 可执行文件路径 |
+| 环境变量              | Colab 默认值                                                         | 说明                                   |
+| --------------------- | -------------------------------------------------------------------- | -------------------------------------- |
+| `TIFA_ROOT`           | `/content/drive/MyDrive/echo-align-models/tifa`                      | TIFA 推理代码与 `model.pt` 根目录      |
+| `SEPARATOR_MODEL_DIR` | `/content/drive/MyDrive/echo-align-models/separator`                 | `audio-separator` 人声分离模型缓存目录 |
+| `WHISPER_MODEL_DIR`   | `/content/drive/MyDrive/echo-align-models/faster-whisper-large-v3`   | `faster-whisper-large-v3` 本地模型目录 |
+| `ALIGN_CACHE_DIR`     | `/content/echo-align-cache`                                          | 转码与人声 WAV 临时缓存                |
+| `ALIGN_UPLOAD_DIR`    | `/content/echo-align-uploads`                                        | 上传音频临时目录                       |
+| `FFMPEG_BIN`          | 自动检测系统 `ffmpeg`（`shutil.which("ffmpeg")`）或 `imageio-ffmpeg` | FFmpeg 可执行文件路径                  |
 
 ---
 
@@ -59,6 +60,7 @@ MyDrive/
 （若在终端或 `!` 命令中运行，先确保已挂载 Drive，再执行 `!python align-backend/colab_launch.py`。）
 
 ### 脚本会自动完成以下全部流程
+
 1. 自动检查/安装 `requirements.txt` 缺失依赖与系统 `ffmpeg`。
 2. 校验 Google Drive 中的 `tifa/`，并自动补齐缺失的 `faster-whisper-large-v3` 与 `Kim_Vocal_2.onnx` 到 Drive。
 3. 在后台启动 `uvicorn server.app:app --host 127.0.0.1 --port 8765` 并等待 `/health` 返回 200。

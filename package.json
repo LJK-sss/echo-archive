@@ -16,6 +16,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "pretest:e2e": "npm run setup:semantic",
     "test:e2e": "playwright test",
     "eval:language": "vite-node scripts/eval-language.ts"
   },

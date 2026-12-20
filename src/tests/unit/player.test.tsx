@@ -48,9 +48,7 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
     act(() => {
       useMusicStore.getState().seek(targetLine.timeSec + 0.2);
     });
-    expect(screen.getByTestId('player-live-lyric')).toHaveTextContent(
-      targetLine.text,
-    );
+    expect(screen.getByTestId('player-live-lyric')).toHaveTextContent(targetLine.text);
   });
 
   it('shows buffering spinner while waiting and clears it when playing begins', () => {
@@ -150,7 +148,9 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
     expect(useMusicStore.getState().isPlaying).toBe(true);
 
     // 单曲移出队列
-    fireEvent.click(screen.getByRole('button', { name: `移出队列 ${MOCK_SONGS[0].title}` }));
+    fireEvent.click(
+      screen.getByRole('button', { name: `移出队列 ${MOCK_SONGS[0].title}` }),
+    );
     expect(useMusicStore.getState().queue).toHaveLength(MOCK_SONGS.length - 1);
 
     // 清空队列展示空态并使用“重装全部演示曲目”恢复

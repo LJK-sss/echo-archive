@@ -21,10 +21,7 @@ import {
 import { useMusicStore } from '../../store/useMusicStore';
 import type { Song } from '../../types/music';
 import { serializeLrc } from '../../utils/lrc';
-import {
-  AiAlignControlPanel,
-  type EngineConnectionStatus,
-} from './AiAlignControlPanel';
+import { AiAlignControlPanel, type EngineConnectionStatus } from './AiAlignControlPanel';
 import { LrcPreviewPanel } from './LrcPreviewPanel';
 import { MultiTrackCanvas } from './MultiTrackCanvas';
 import {
@@ -99,11 +96,8 @@ export function AlignLabPanel() {
   const [scrollResetToken, setScrollResetToken] = useState(0);
 
   // AI Align backend & job state
-  const [apiBaseUrl, setApiBaseUrl] = useState<string>(() =>
-    getStoredAlignBaseUrl(),
-  );
-  const [engineStatus, setEngineStatus] =
-    useState<EngineConnectionStatus>('checking');
+  const [apiBaseUrl, setApiBaseUrl] = useState<string>(() => getStoredAlignBaseUrl());
+  const [engineStatus, setEngineStatus] = useState<EngineConnectionStatus>('checking');
   const [healthInfo, setHealthInfo] = useState<AlignHealthResponse | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
 
@@ -130,8 +124,7 @@ export function AlignLabPanel() {
   const [activeJob, setActiveJob] = useState<AlignJobResponse | null>(null);
   const [jobError, setJobError] = useState<string | null>(null);
   const [alignResult, setAlignResult] = useState<AlignJobResult | null>(null);
-  const [preAlignSnapshot, setPreAlignSnapshot] =
-    useState<PreAlignSnapshot | null>(null);
+  const [preAlignSnapshot, setPreAlignSnapshot] = useState<PreAlignSnapshot | null>(null);
 
   // Separated vocals audition state (strictly mutually exclusive with global player)
   const [auditionTrackMode, setAuditionTrackMode] =
@@ -236,9 +229,7 @@ export function AlignLabPanel() {
       if (controller.signal.aborted) return;
       setHealthInfo(null);
       setEngineStatus('offline');
-      setEngineError(
-        err instanceof Error ? err.message : '无法连接本地对齐服务',
-      );
+      setEngineError(err instanceof Error ? err.message : '无法连接本地对齐服务');
     }
   }, []);
 
@@ -278,18 +269,12 @@ export function AlignLabPanel() {
     }
   }, [isPlaying, auditionTrackMode, isVocalsPlaying, stopVocalsAudio]);
 
-  const parsedSourceLines = useMemo(
-    () => parseSourceLines(sourceLrcRaw),
-    [sourceLrcRaw],
-  );
+  const parsedSourceLines = useMemo(() => parseSourceLines(sourceLrcRaw), [sourceLrcRaw]);
   const creditCandidates = useMemo(
     () => parsedSourceLines.filter((line) => line.isCreditCandidate),
     [parsedSourceLines],
   );
-  const restoredIdSet = useMemo(
-    () => new Set(restoredLineIds),
-    [restoredLineIds],
-  );
+  const restoredIdSet = useMemo(() => new Set(restoredLineIds), [restoredLineIds]);
   const filteredOutCount = useMemo(
     () => creditCandidates.filter((line) => !restoredIdSet.has(line.id)).length,
     [creditCandidates, restoredIdSet],
@@ -307,8 +292,7 @@ export function AlignLabPanel() {
     [blocks, effectiveDurationSec],
   );
 
-  const isSelectedPlaying =
-    Boolean(selectedSong) && currentSongId === selectedSong?.id;
+  const isSelectedPlaying = Boolean(selectedSong) && currentSongId === selectedSong?.id;
   const activeTimeSec =
     auditionTrackMode === 'vocals'
       ? safeFinite(vocalsCurrentTime, 0)
@@ -316,9 +300,7 @@ export function AlignLabPanel() {
         ? safeFinite(currentTime, 0)
         : 0;
   const isTrackPlaying =
-    auditionTrackMode === 'vocals'
-      ? isVocalsPlaying
-      : isSelectedPlaying && isPlaying;
+    auditionTrackMode === 'vocals' ? isVocalsPlaying : isSelectedPlaying && isPlaying;
 
   const activeBlockIndex = useMemo(
     () => findActiveBlockIndex(blocks, activeTimeSec),
@@ -350,9 +332,7 @@ export function AlignLabPanel() {
       batch.songsToLoad.forEach((song) => loadTrackPaused(song));
       if (batch.targetSongId && batch.targetSongId !== selectedSongId) {
         setSelectedSongId(batch.targetSongId);
-        const firstLoaded = batch.songsToLoad.find(
-          (s) => s.id === batch.targetSongId,
-        );
+        const firstLoaded = batch.songsToLoad.find((s) => s.id === batch.targetSongId);
         resetAiSessionForSong(firstLoaded ?? null);
       }
       if (batch.targetLyricsText !== null) {
@@ -368,11 +348,7 @@ export function AlignLabPanel() {
         );
         setRestoredLineIds([]);
         setBlocks(
-          buildTimelineBlocks(
-            parseSourceLines(batch.targetLyricsText),
-            new Set(),
-            dur,
-          ),
+          buildTimelineBlocks(parseSourceLines(batch.targetLyricsText), new Set(), dur),
         );
       }
       showToast(batch.toastType, batch.toastMessage);
@@ -387,9 +363,7 @@ export function AlignLabPanel() {
   );
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    void importFilesBatch(
-      event.target.files ? Array.from(event.target.files) : [],
-    );
+    void importFilesBatch(event.target.files ? Array.from(event.target.files) : []);
     event.target.value = '';
   };
 
@@ -642,14 +616,10 @@ export function AlignLabPanel() {
       if (nextMode === 'lrc') {
         setAlignStrategy('lrc_anchor');
         setPlainLyricsDraft((prev) =>
-          !hasLrcTimestamps(prev) && hasLrcTimestamps(sourceLrcRaw)
-            ? sourceLrcRaw
-            : prev,
+          !hasLrcTimestamps(prev) && hasLrcTimestamps(sourceLrcRaw) ? sourceLrcRaw : prev,
         );
       } else {
-        setAlignStrategy((prev) =>
-          prev === 'lrc_anchor' ? 'tifa_global' : prev,
-        );
+        setAlignStrategy((prev) => (prev === 'lrc_anchor' ? 'tifa_global' : prev));
       }
     },
     [sourceLrcRaw],
@@ -997,12 +967,8 @@ export function AlignLabPanel() {
                             <button
                               type="button"
                               onClick={() => handleToggleRestoreCredit(line.id)}
-                              aria-label={
-                                isRestored ? '重新过滤该行' : '恢复该行到轨道'
-                              }
-                              title={
-                                isRestored ? '重新过滤该行' : '恢复该行到轨道'
-                              }
+                              aria-label={isRestored ? '重新过滤该行' : '恢复该行到轨道'}
+                              title={isRestored ? '重新过滤该行' : '恢复该行到轨道'}
                               className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
                                 isRestored
                                   ? 'bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'

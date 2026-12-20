@@ -45,9 +45,7 @@ describe('alignApi client & URL helpers', () => {
     expect(normalizeAlignBaseUrl('  http://127.0.0.1:8765///  ')).toBe(
       'http://127.0.0.1:8765',
     );
-    expect(normalizeAlignBaseUrl('')).toBe(
-      DEFAULT_ALIGN_API_URL.replace(/\/+$/, ''),
-    );
+    expect(normalizeAlignBaseUrl('')).toBe(DEFAULT_ALIGN_API_URL.replace(/\/+$/, ''));
 
     const saved = saveAlignBaseUrl('http://127.0.0.1:9000/');
     expect(saved).toBe('http://127.0.0.1:9000');
@@ -57,10 +55,7 @@ describe('alignApi client & URL helpers', () => {
     expect(getStoredAlignBaseUrl()).toBe('http://127.0.0.1:9000');
 
     expect(
-      resolveBackendAssetUrl(
-        'http://127.0.0.1:8765/',
-        '/api/align/vocals/abc_fast.wav',
-      ),
+      resolveBackendAssetUrl('http://127.0.0.1:8765/', '/api/align/vocals/abc_fast.wav'),
     ).toBe('http://127.0.0.1:8765/api/align/vocals/abc_fast.wav');
     expect(
       resolveBackendAssetUrl(
@@ -182,9 +177,7 @@ describe('alignApi client & URL helpers', () => {
         message: '对齐完成',
         result: {
           alignedLrcRaw: '[00:05.00]测试句',
-          lines: [
-            { index: 0, beginSec: 5, endSec: 8, text: '测试句', issues: [] },
-          ],
+          lines: [{ index: 0, beginSec: 5, endSec: 8, text: '测试句', issues: [] }],
           healthReport: {
             totalLines: 1,
             badScore: 0,
@@ -311,30 +304,64 @@ describe('alignEngine AI result & health issue helpers', () => {
     expect(getBlockIssueSeverity(['long_stretch'])).toBe('warning');
     expect(getBlockIssueSeverity(['intro_squeeze', 'zero_start'])).toBe('error');
 
-    expect(
-      inferAlignLanguageFromSong({ language: '日语' } as Song),
-    ).toBe('ja');
-    expect(
-      inferAlignLanguageFromSong({ language: '粤语' } as Song),
-    ).toBe('yue');
-    expect(
-      inferAlignLanguageFromSong({ language: '英语' } as Song),
-    ).toBe('zh+en');
-    expect(
-      inferAlignLanguageFromSong({ language: '国语' } as Song),
-    ).toBe('zh');
+    expect(inferAlignLanguageFromSong({ language: '日语' } as Song)).toBe('ja');
+    expect(inferAlignLanguageFromSong({ language: '粤语' } as Song)).toBe('yue');
+    expect(inferAlignLanguageFromSong({ language: '英语' } as Song)).toBe('zh+en');
+    expect(inferAlignLanguageFromSong({ language: '国语' } as Song)).toBe('zh');
   });
 
   it('matches before/after blocks in occurrence order and formats shift deltas', () => {
     const before: TimelineBlock[] = [
-      { id: 'b1', lineNumber: 1, text: '还记得你说家是唯一的城堡', beginSec: 10.0, endSec: 13.0, isCreditCandidate: false },
-      { id: 'b2', lineNumber: 2, text: '随着稻香河流继续奔跑', beginSec: 14.0, endSec: 17.0, isCreditCandidate: false },
-      { id: 'b3', lineNumber: 3, text: '还记得你说家是唯一的城堡', beginSec: 50.0, endSec: 53.0, isCreditCandidate: false },
+      {
+        id: 'b1',
+        lineNumber: 1,
+        text: '还记得你说家是唯一的城堡',
+        beginSec: 10.0,
+        endSec: 13.0,
+        isCreditCandidate: false,
+      },
+      {
+        id: 'b2',
+        lineNumber: 2,
+        text: '随着稻香河流继续奔跑',
+        beginSec: 14.0,
+        endSec: 17.0,
+        isCreditCandidate: false,
+      },
+      {
+        id: 'b3',
+        lineNumber: 3,
+        text: '还记得你说家是唯一的城堡',
+        beginSec: 50.0,
+        endSec: 53.0,
+        isCreditCandidate: false,
+      },
     ];
     const after: TimelineBlock[] = [
-      { id: 'a1', lineNumber: 1, text: '还记得你说家是唯一的城堡！', beginSec: 11.25, endSec: 14.0, isCreditCandidate: false },
-      { id: 'a2', lineNumber: 2, text: '随着稻香河流继续奔跑', beginSec: 13.6, endSec: 16.5, isCreditCandidate: false },
-      { id: 'a3', lineNumber: 3, text: '还记得你说家是唯一的城堡', beginSec: 50.0, endSec: 53.2, isCreditCandidate: false },
+      {
+        id: 'a1',
+        lineNumber: 1,
+        text: '还记得你说家是唯一的城堡！',
+        beginSec: 11.25,
+        endSec: 14.0,
+        isCreditCandidate: false,
+      },
+      {
+        id: 'a2',
+        lineNumber: 2,
+        text: '随着稻香河流继续奔跑',
+        beginSec: 13.6,
+        endSec: 16.5,
+        isCreditCandidate: false,
+      },
+      {
+        id: 'a3',
+        lineNumber: 3,
+        text: '还记得你说家是唯一的城堡',
+        beginSec: 50.0,
+        endSec: 53.2,
+        isCreditCandidate: false,
+      },
     ];
 
     const deltaMap = computeBeforeAfterDeltaMap(before, after);

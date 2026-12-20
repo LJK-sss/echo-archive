@@ -230,6 +230,19 @@ input:disabled {
   }
 }
 
-.windowed li,.windowed .window-heading {height:112px;margin:0}
-.windowed li p {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(min-width:1280px){.windowed li,.windowed .window-heading{height:60px}}
+.windowed li,
+.windowed .window-heading {
+  height: 112px;
+  margin: 0;
+}
+.windowed li p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 1280px) {
+  .windowed li,
+  .windowed .window-heading {
+    height: 60px;
+  }
+}

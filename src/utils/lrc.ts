@@ -63,9 +63,7 @@ export function parseLrc(raw: string): LrcLine[] {
  * 将结构化 LRC 行重新序列化为标准文本
  */
 export function serializeLrc(lines: LrcLine[]): string {
-  return lines
-    .map((line) => `[${formatLrcTime(line.timeSec)}]${line.text}`)
-    .join('\n');
+  return lines.map((line) => `[${formatLrcTime(line.timeSec)}]${line.text}`).join('\n');
 }
 
 /**

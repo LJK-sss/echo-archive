@@ -223,30 +223,21 @@ export function MultiTrackCanvas({
 
   const totalWidth = useMemo(
     () =>
-      Math.max(
-        viewportWidth,
-        Math.ceil(effectiveTimelineDurationSec * pxPerSec) + 120,
-      ),
+      Math.max(viewportWidth, Math.ceil(effectiveTimelineDurationSec * pxPerSec) + 120),
     [viewportWidth, effectiveTimelineDurationSec, pxPerSec],
   );
 
   const energyValleysSec = useMemo(
-    () =>
-      detectEnergyValleys(
-        loudnessTrack.vocalRmsFrames ?? loudnessTrack.rmsFrames,
-      ),
+    () => detectEnergyValleys(loudnessTrack.vocalRmsFrames ?? loudnessTrack.rmsFrames),
     [loudnessTrack.vocalRmsFrames, loudnessTrack.rmsFrames],
   );
 
-  const updatePlayheadDom = useCallback(
-    (timeSec: number, pps = pxPerSecRef.current) => {
-      const node = playheadRef.current;
-      if (!node) return;
-      const x = Math.max(0, safeFinite(timeSec, 0) * pps);
-      node.style.transform = `translate3d(${x}px, 0, 0)`;
-    },
-    [],
-  );
+  const updatePlayheadDom = useCallback((timeSec: number, pps = pxPerSecRef.current) => {
+    const node = playheadRef.current;
+    if (!node) return;
+    const x = Math.max(0, safeFinite(timeSec, 0) * pps);
+    node.style.transform = `translate3d(${x}px, 0, 0)`;
+  }, []);
 
   const syncVisibleWindowIfNeeded = useCallback(
     (currentScrollLeft: number, force = false) => {
@@ -522,7 +513,11 @@ export function MultiTrackCanvas({
         ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.textBaseline = 'top';
 
-        for (let t = firstSub; t <= endSec + subStep; t = Number((t + subStep).toFixed(2))) {
+        for (
+          let t = firstSub;
+          t <= endSec + subStep;
+          t = Number((t + subStep).toFixed(2))
+        ) {
           if (t < 0) continue;
           const x = t * pxPerSec - currentScrollLeft;
           if (x < -30 || x > width + 30) continue;
@@ -583,9 +578,7 @@ export function MultiTrackCanvas({
         const playheadLocalX = smoothTimeRef.current * pxPerSec - currentScrollLeft;
 
         // Subtle centerline
-        ctx.strokeStyle = isDark
-          ? 'rgba(255, 255, 255, 0.08)'
-          : 'rgba(15, 23, 42, 0.08)';
+        ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
         ctx.beginPath();
         ctx.moveTo(0, Math.round(centerY) + 0.5);
         ctx.lineTo(width, Math.round(centerY) + 0.5);
@@ -594,7 +587,7 @@ export function MultiTrackCanvas({
 
         const frames = loudnessTrack.rmsFrames;
         const vocalFrames = showVocalOverlay
-          ? loudnessTrack.vocalRmsFrames ?? null
+          ? (loudnessTrack.vocalRmsFrames ?? null)
           : null;
         const hasVocalOverlay = Boolean(vocalFrames && vocalFrames.length > 0);
         const totalFrames = frames.length;
@@ -602,10 +595,7 @@ export function MultiTrackCanvas({
         const playedPts: Array<{ x: number; y: number }> = [];
         const unplayedPts: Array<{ x: number; y: number }> = [];
 
-        const sampleFromFrames = (
-          source: Float32Array,
-          worldX: number,
-        ): number => {
+        const sampleFromFrames = (source: Float32Array, worldX: number): number => {
           const len = source.length;
           if (len === 0) return 0;
           const t0 = Math.max(0, worldX / pxPerSec);
@@ -890,11 +880,7 @@ export function MultiTrackCanvas({
 
       setPxPerSec((prev) => {
         const factor = event.deltaY < 0 ? 1.12 : 0.89;
-        const next = safeClamp(
-          Math.round(prev * factor),
-          MIN_PX_PER_SEC,
-          MAX_PX_PER_SEC,
-        );
+        const next = safeClamp(Math.round(prev * factor), MIN_PX_PER_SEC, MAX_PX_PER_SEC);
         if (next === prev) return prev;
         const anchorTimeSec = (el.scrollLeft + localX) / prev;
         pendingZoomScrollRef.current = { anchorTimeSec, localX };
@@ -999,11 +985,7 @@ export function MultiTrackCanvas({
         if (el && el.clientWidth > 0) {
           const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
           const playheadX = smoothTimeRef.current * pxPerSecRef.current;
-          const desired = safeClamp(
-            playheadX - el.clientWidth * 0.45,
-            0,
-            maxScroll,
-          );
+          const desired = safeClamp(playheadX - el.clientWidth * 0.45, 0, maxScroll);
           const diff = desired - el.scrollLeft;
 
           if (Math.abs(diff) > 0.05) {
@@ -1134,10 +1116,7 @@ export function MultiTrackCanvas({
             MIN_BLOCK_DURATION,
             dragState.origEnd - dragState.origBegin,
           );
-          const maxMovableBegin = Math.max(
-            dragState.minBegin,
-            dragState.maxEnd - span,
-          );
+          const maxMovableBegin = Math.max(dragState.minBegin, dragState.maxEnd - span);
           let candidateBegin = dragState.origBegin + deltaSec;
 
           if (snapEnabled) {
@@ -1418,11 +1397,7 @@ export function MultiTrackCanvas({
   }, []);
 
   const startBlockDrag = useCallback(
-    (
-      event: ReactPointerEvent<HTMLElement>,
-      blockId: string,
-      mode: DragState['mode'],
-    ) => {
+    (event: ReactPointerEvent<HTMLElement>, blockId: string, mode: DragState['mode']) => {
       if (event.button !== 0) return;
       event.stopPropagation();
       event.preventDefault();
@@ -1463,8 +1438,7 @@ export function MultiTrackCanvas({
     if (!hasAligned || !beforeBlocks) return [];
     return beforeBlocks.filter(
       (block) =>
-        block.endSec >= visibleWindow.startSec &&
-        block.beginSec <= visibleWindow.endSec,
+        block.endSec >= visibleWindow.startSec && block.beginSec <= visibleWindow.endSec,
     );
   }, [hasAligned, beforeBlocks, visibleWindow.startSec, visibleWindow.endSec]);
 
@@ -1493,17 +1467,14 @@ export function MultiTrackCanvas({
       const leftPx = block.beginSec * pxPerSec;
       const widthPx = Math.max(24, (block.endSec - block.beginSec) * pxPerSec);
       const isDraggingThis = dragState?.blockId === block.id;
-      const isActive =
-        activeBlockIndex >= 0 && blocks[activeBlockIndex]?.id === block.id;
+      const isActive = activeBlockIndex >= 0 && blocks[activeBlockIndex]?.id === block.id;
       const issueDescriptors = (block.issues ?? []).map(describeAlignIssue);
       const issueSeverity = getBlockIssueSeverity(block.issues);
       const issueTooltip =
         issueDescriptors.length > 0
           ? `\n⚠ 体检异常：${issueDescriptors.map((d) => `${d.label}（${d.detail}）`).join('；')}`
           : '';
-      const shiftDeltaSec = hasAligned
-        ? beforeAfterDeltaMap.get(block.id)
-        : undefined;
+      const shiftDeltaSec = hasAligned ? beforeAfterDeltaMap.get(block.id) : undefined;
       const hasVisibleShiftBadge =
         shiftDeltaSec !== undefined && Math.abs(shiftDeltaSec) >= 0.05;
       const shiftTooltip =
@@ -1579,9 +1550,7 @@ export function MultiTrackCanvas({
                   }`}
                 >
                   <AlertTriangle className="h-2.5 w-2.5" />
-                  <span className="hidden sm:inline">
-                    {issueDescriptors[0].label}
-                  </span>
+                  <span className="hidden sm:inline">{issueDescriptors[0].label}</span>
                 </span>
               )}
             </div>
@@ -1604,7 +1573,10 @@ export function MultiTrackCanvas({
   };
 
   return (
-    <div ref={panelRef} className="glass-panel relative z-10 overflow-hidden rounded-3xl p-4">
+    <div
+      ref={panelRef}
+      className="glass-panel relative z-10 overflow-hidden rounded-3xl p-4"
+    >
       {/* Track Controls Bar */}
       <div className="mb-3 space-y-2.5 border-b border-slate-200/70 pb-3 dark:border-white/10">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1977,9 +1949,7 @@ export function MultiTrackCanvas({
                         <span className="truncate font-mono text-[10px] leading-tight opacity-75">
                           {formatLrcTime(block.beginSec)} - {formatLrcTime(block.endSec)}
                         </span>
-                        <span className="truncate text-xs font-medium">
-                          {block.text}
-                        </span>
+                        <span className="truncate text-xs font-medium">{block.text}</span>
                       </div>
                     );
                   })

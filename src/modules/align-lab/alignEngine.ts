@@ -34,7 +34,10 @@ export function roundTwo(value: number): number {
 }
 
 export function getFileStem(fileName: string): string {
-  return fileName.replace(/\.[^.]+$/, '').trim().toLowerCase();
+  return fileName
+    .replace(/\.[^.]+$/, '')
+    .trim()
+    .toLowerCase();
 }
 
 export function isAudioFile(file: File): boolean {
@@ -119,9 +122,7 @@ export function buildTimelineBlocks(
   const safeDur = Math.max(0, safeFinite(durationSec, 0));
   const timedEntries = activeLines.map((line, idx) => {
     const start =
-      line.originalTimeSec !== null
-        ? Math.max(0, line.originalTimeSec)
-        : idx * 3.2;
+      line.originalTimeSec !== null ? Math.max(0, line.originalTimeSec) : idx * 3.2;
     return { line, start };
   });
 
@@ -132,8 +133,7 @@ export function buildTimelineBlocks(
     const { line, start } = timedEntries[i];
     const prevEnd = i > 0 ? blocks[i - 1].endSec : 0;
     const beginSec = roundTwo(Math.max(prevEnd, start));
-    const nextStart =
-      i < timedEntries.length - 1 ? timedEntries[i + 1].start : null;
+    const nextStart = i < timedEntries.length - 1 ? timedEntries[i + 1].start : null;
 
     let candidateEnd =
       nextStart !== null
@@ -196,9 +196,10 @@ export function buildFallbackRms(seed: string, durationSec: number): Float32Arra
   return normalizeRmsContrast(raw);
 }
 
-export function extractRmsFromAudioBuffer(
-  audioBuffer: AudioBuffer,
-): { rmsFrames: Float32Array; durationSec: number } {
+export function extractRmsFromAudioBuffer(audioBuffer: AudioBuffer): {
+  rmsFrames: Float32Array;
+  durationSec: number;
+} {
   const duration = safeFinite(audioBuffer.duration, 0);
   if (duration <= 0 || audioBuffer.length === 0) {
     throw new Error('Empty audio');
@@ -210,10 +211,7 @@ export function extractRmsFromAudioBuffer(
     channels.push(audioBuffer.getChannelData(c));
   }
 
-  const samplesPerFrame = Math.max(
-    1,
-    Math.floor(audioBuffer.sampleRate * RMS_STEP_SEC),
-  );
+  const samplesPerFrame = Math.max(1, Math.floor(audioBuffer.sampleRate * RMS_STEP_SEC));
   const frameCount = Math.max(1, Math.ceil(duration / RMS_STEP_SEC));
   const rawRms = new Float32Array(frameCount);
   const totalSamples = audioBuffer.length;
@@ -249,18 +247,11 @@ export function detectEnergyValleys(frames: Float32Array): number[] {
   let lastValleySec = -1;
 
   for (let i = 2; i < len - 2; i += 1) {
-    const smoothed =
-      (frames[i - 1] + frames[i] * 2 + frames[i + 1]) * 0.25;
-    const prevSmoothed =
-      (frames[i - 2] + frames[i - 1] * 2 + frames[i]) * 0.25;
-    const nextSmoothed =
-      (frames[i] + frames[i + 1] * 2 + frames[i + 2]) * 0.25;
+    const smoothed = (frames[i - 1] + frames[i] * 2 + frames[i + 1]) * 0.25;
+    const prevSmoothed = (frames[i - 2] + frames[i - 1] * 2 + frames[i]) * 0.25;
+    const nextSmoothed = (frames[i] + frames[i + 1] * 2 + frames[i + 2]) * 0.25;
 
-    if (
-      smoothed < 0.28 &&
-      smoothed <= prevSmoothed &&
-      smoothed <= nextSmoothed
-    ) {
+    if (smoothed < 0.28 && smoothed <= prevSmoothed && smoothed <= nextSmoothed) {
       const timeSec = roundTwo(i * RMS_STEP_SEC);
       if (timeSec - lastValleySec >= 0.15) {
         valleys.push(timeSec);
@@ -478,7 +469,11 @@ export async function prepareImportedAlignBatch(
     for (let i = 0; i < audioFiles.length; i += 1) {
       const af = audioFiles[i];
       let matchedText = lyricByStem.get(getFileStem(af.name));
-      if (matchedText === undefined && audioFiles.length === 1 && lyricFiles.length === 1) {
+      if (
+        matchedText === undefined &&
+        audioFiles.length === 1 &&
+        lyricFiles.length === 1
+      ) {
         matchedText = Array.from(lyricByStem.values())[0];
       }
       const lrcText = matchedText ?? '';
@@ -516,8 +511,7 @@ export async function prepareImportedAlignBatch(
 
 const INLINE_LRC_TIMESTAMP_REGEX = /\[(\d{1,3}):(\d{2}(?:\.\d{1,3})?)\]/g;
 const LRC_TIMESTAMP_TEST_REGEX = /\[(\d{1,3}):(\d{2}(?:\.\d{1,3})?)\]/;
-const EXTENDED_META_TAG_REGEX =
-  /^\[(ti|ar|al|by|offset|re|ve|length|id):.*\]$/i;
+const EXTENDED_META_TAG_REGEX = /^\[(ti|ar|al|by|offset|re|ve|length|id):.*\]$/i;
 
 export function countLrcTimestampLines(raw: string): number {
   let count = 0;
@@ -553,7 +547,12 @@ export function inferAlignLanguageFromSong(song: Song | null): AlignLanguage {
   const lang = (song?.language ?? '').trim().toLowerCase();
   if (lang.includes('日') || lang === 'ja' || lang === 'jp') return 'ja';
   if (lang.includes('粤') || lang === 'yue' || lang.includes('cantonese')) return 'yue';
-  if (lang.includes('英') || lang === 'en' || lang.includes('混') || lang.includes('zh+en')) {
+  if (
+    lang.includes('英') ||
+    lang === 'en' ||
+    lang.includes('混') ||
+    lang.includes('zh+en')
+  ) {
     return 'zh+en';
   }
   return 'zh';
@@ -655,9 +654,7 @@ export function describeAlignIssue(issue: string): AlignIssueDescriptor {
   }
 }
 
-export function getBlockIssueSeverity(
-  issues?: string[],
-): 'none' | 'warning' | 'error' {
+export function getBlockIssueSeverity(issues?: string[]): 'none' | 'warning' | 'error' {
   if (!issues || issues.length === 0) return 'none';
   for (const issue of issues) {
     if (describeAlignIssue(issue).severity === 'error') {

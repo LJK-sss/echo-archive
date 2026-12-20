@@ -524,9 +524,7 @@ export function AiAlignControlPanel({
               value={Number.isFinite(offsetSec) ? offsetSec : 0}
               onChange={(e) => {
                 const parsed = Number(e.target.value);
-                onOffsetSecChange(
-                  Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
-                );
+                onOffsetSecChange(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
               }}
               className="w-full min-w-0 rounded-xl border border-slate-200/80 bg-white/85 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-800 outline-none transition focus:border-rose-400 disabled:opacity-50 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
             />
@@ -694,9 +692,7 @@ export function AiAlignControlPanel({
             <div
               style={{
                 width: `${Math.min(100, Math.max(4, activeJob.progress))}%`,
-                backgroundColor: isJobCancelled
-                  ? '#f59e0b'
-                  : 'var(--accent, #f43f5e)',
+                backgroundColor: isJobCancelled ? '#f59e0b' : 'var(--accent, #f43f5e)',
               }}
               className="h-full rounded-full transition-all duration-300"
             />

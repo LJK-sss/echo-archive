@@ -106,16 +106,15 @@ function inferAudioFileName(
     }
   }
   const stem = (fallbackName || 'track').replace(/[^\w\u4e00-\u9fff-]+/g, '_');
-  const ext =
-    mimeType?.includes('wav')
-      ? 'wav'
-      : mimeType?.includes('flac')
-        ? 'flac'
-        : mimeType?.includes('ogg')
-          ? 'ogg'
-          : mimeType?.includes('mp4') || mimeType?.includes('m4a')
-            ? 'm4a'
-            : 'mp3';
+  const ext = mimeType?.includes('wav')
+    ? 'wav'
+    : mimeType?.includes('flac')
+      ? 'flac'
+      : mimeType?.includes('ogg')
+        ? 'ogg'
+        : mimeType?.includes('mp4') || mimeType?.includes('m4a')
+          ? 'm4a'
+          : 'mp3';
   return `${stem}.${ext}`;
 }
 
@@ -195,7 +194,9 @@ export async function checkAlignHealth(
     strategies,
     inputModes,
     presets: raw.presets ?? {},
-    languages: Array.isArray(raw.languages) ? raw.languages : ['zh', 'zh+en', 'ja', 'yue'],
+    languages: Array.isArray(raw.languages)
+      ? raw.languages
+      : ['zh', 'zh+en', 'ja', 'yue'],
   };
 }
 
@@ -213,7 +214,9 @@ export async function submitAlignJob(
 
   if (payload.audioFile) {
     audioBlob = payload.audioFile;
-    audioFileName = payload.audioFile.name || inferAudioFileName(undefined, payload.fileName, payload.audioFile.type);
+    audioFileName =
+      payload.audioFile.name ||
+      inferAudioFileName(undefined, payload.fileName, payload.audioFile.type);
   } else if (payload.audioUrl) {
     const audioRes = await fetch(payload.audioUrl, { signal });
     if (!audioRes.ok) {
