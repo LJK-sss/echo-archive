@@ -1,3 +1,4 @@
+import { requestAI } from './intelligence';
 import { archiveStorage } from './archiveStorage';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -150,7 +151,7 @@ async function analyze(song: Song, fields: Key[]) {
   const { text, audio, clean, embedded: e } = await inspectSong(song);
   const editions = detectEditions(song.title, song.album);
   const a = rankMoods(text, audio);
-  const response = await fetch('/api/organize', {
+  const response = await requestAI('/api/organize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(48000),

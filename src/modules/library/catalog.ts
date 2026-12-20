@@ -1,6 +1,6 @@
 import type { Song } from '../../types/music';
-import { formatDisplayTime } from '../../utils/lrc';
-import { displayLanguage } from '../../utils/language';
+import { formatDisplayTime } from '../../utils/lrc.js';
+import { displayLanguage } from '../../utils/language.js';
 export const genreAliases: Record<string, string[]> = {
   流行: ['pop', '流行', '流行乐'],
   摇滚: ['rock', '摇滚'],

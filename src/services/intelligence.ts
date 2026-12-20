@@ -33,3 +33,39 @@ if (typeof window !== 'undefined')
   window.addEventListener('storage', (e) => {
     if (e.key === 'echo-ai-settings-v1' || e.key === null) void useAI.persist.rehydrate();
   });
+
+export async function requestAI(
+  url: '/api/dj' | '/api/mood' | '/api/organize',
+  options: RequestInit,
+) {
+  const send = (code: string | null) =>
+    fetch(url, {
+      ...options,
+      headers: { ...options.headers, ...(code ? { 'x-echo-team': code } : {}) },
+    });
+  const key = 'echo-team-session';
+  const existing = sessionStorage.getItem(key);
+  const response = await send(existing);
+  if (response.status !== 401) return response;
+  sessionStorage.removeItem(key);
+  if (accessDenied) return response;
+  const code = prompt(
+    '请输入团队体验码（不是模型 API Key），仅本标签页保存。取消后使用本地模式。',
+  )?.trim();
+  if (!code || code.startsWith('sk-')) {
+    accessDenied = true;
+    useAI.setState({ cloud: false });
+    return response;
+  }
+  const retry = await send(code);
+  if (retry.status === 401) {
+    accessDenied = true;
+    useAI.setState({ cloud: false });
+    alert('体验码无效，已切换为本地模式。');
+  } else sessionStorage.setItem(key, code);
+  return retry;
+}
+let accessDenied = false;
+useAI.subscribe((s, old) => {
+  if (s.cloud && !old.cloud) accessDenied = false;
+});

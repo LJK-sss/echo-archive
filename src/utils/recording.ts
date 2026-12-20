@@ -1,4 +1,4 @@
-import { detectEditions, editionCompatible } from './edition';
+import { detectEditions, editionCompatible } from './edition.js';
 export type Reference = {
   apple?: boolean;
   id: string;

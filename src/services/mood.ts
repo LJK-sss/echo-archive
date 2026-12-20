@@ -1,3 +1,4 @@
+import { requestAI } from './intelligence';
 import { reserve, useAI } from './intelligence';
 import { preference, recordFeedback, useLearning } from './learning';
 import { RULES_VERSION, type FrozenPrediction } from './evaluation';
@@ -157,7 +158,7 @@ async function analyze(song: Song, enhance: boolean): Promise<MoodResult> {
       if (!data) {
         if (Date.now() < nextRequest) throw Error();
         reserve();
-        const res = await fetch('/api/mood', {
+        const res = await requestAI('/api/mood', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body,

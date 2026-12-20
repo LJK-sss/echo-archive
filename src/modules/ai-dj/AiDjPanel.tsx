@@ -1,3 +1,4 @@
+import { requestAI } from '../../services/intelligence';
 import { semanticRecall } from '../../services/semantic';
 import { authorize, reserve, useAI } from '../../services/intelligence';
 import { describe, parseIntent, type Plan } from '../../utils/djIntent';
@@ -57,7 +58,7 @@ export function AiDjPanel() {
         return;
       }
       reserve();
-      const response = await fetch('/api/dj', {
+      const response = await requestAI('/api/dj', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'intent', query: text }),

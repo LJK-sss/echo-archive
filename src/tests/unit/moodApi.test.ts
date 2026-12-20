@@ -1,3 +1,4 @@
+import { deployment } from '../../../api/[kind]';
 import { vi } from 'vitest';
 import {
   createMoodHandler,
@@ -346,4 +347,53 @@ it('意图理解仅发送描述，不携带客户端附加曲库', async () => {
   expect(res.status).toBe(200);
   expect(res.body.moods).toEqual(['专注']);
   expect(JSON.stringify(fetchImpl.mock.calls)).not.toContain('private');
+});
+
+it('线上未配置时返回 JSON，已配置时拒绝无体验码请求', async () => {
+  for (const kind of ['dj', 'organize', 'mood']) {
+    const url = '/api/' + kind;
+    const get = await call(deployment({}), Object.assign(request('GET'), { url }));
+    expect(get.body.model).toBeNull();
+    const raw = { url, body: { mode: 'intent', query: '写作业' } };
+    const denied = await call(
+      deployment({
+        ...ENV,
+        MOOD_API_KEY: 'dummy',
+        ECHO_TEAM_CODE: 'example-code-only-123',
+      }),
+      Object.assign(request('POST'), raw),
+    );
+    expect(denied.status).toBe(401);
+    const off = await call(deployment({}), Object.assign(request('POST'), raw));
+    expect(off.status).toBe(503);
+  }
+});
+it('线上适配已解析 JSON 并保留同源检查', async () => {
+  const handler = deployment({
+    ...ENV,
+    MOOD_API_KEY: 'dummy',
+    ECHO_TEAM_CODE: 'example-code-only-123',
+  });
+  const req = Object.assign(request('POST'), {
+    url: '/api/dj',
+    body: { mode: 'intent', query: '写作业' },
+  });
+  req.headers['x-echo-team'] = 'example-code-only-123';
+  req.headers['sec-fetch-site'] = 'cross-site';
+  expect((await call(handler, req)).status).toBe(403);
+  req.headers['sec-fetch-site'] = 'same-origin';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => modelReply({ moods: ['专注'] })),
+  );
+  try {
+    const active = deployment({
+      ...ENV,
+      MOOD_API_KEY: 'dummy',
+      ECHO_TEAM_CODE: 'example-code-only-123',
+    });
+    expect((await call(active, req)).body.moods).toEqual(['专注']);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

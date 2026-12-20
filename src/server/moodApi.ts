@@ -1,6 +1,6 @@
-import { instruction, parseIntent } from '../utils/djIntent';
-import { lookup } from '../utils/recording';
-import { moods } from '../modules/library/metadata';
+import { instruction, parseIntent } from '../utils/djIntent.js';
+import { lookup } from '../utils/recording.js';
+import { moods } from '../modules/library/metadata.js';
 
 /** Minimal request shape shared by Node http, Vite Connect and unit tests. */
 export interface ApiRequest {

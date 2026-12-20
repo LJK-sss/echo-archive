@@ -175,3 +175,7 @@ A 的 [Vercel 部署记录](https://vercel.com/ljk-hjh/echo-archive/GP4rg7jtR47i
 ## 自动分析与本地语义更新
 
 以[智能分析与语义记忆](智能分析与语义记忆.md)为准。点歌统一入口，陌生场景和新歌在一次授权后自动处理，保留本机模式、人工修正、预算和失败降级。旧版手动模型增强流程仅作历史记录。单独的智能整理实验和联网核对仍需独立授权。
+
+## Vercel 联调发布
+
+仓库的 api/[kind].ts 提供与本地相同的三个 AI 路由。未配置时 GET 返回 model 为 null，POST 返回 503，仍可离线检索。由 Vercel 项目管理员在 Production 侧配置 MOOD_API_URL（完整 HTTPS Chat Completions 地址）、MOOD_MODEL、MOOD_API_KEY 和 ECHO_TEAM_CODE（至少 16 位独立随机码），重新部署。只向组员私下分享体验码，禁止共享模型密钥或使用 VITE_ 前缀。首次返回 401 时页面询问体验码，取消则关闭自动云端。服务端按实例限流，费用硬上限须在模型供应商侧另外配置。GPU 对轴使用独立后端地址，不在 Vercel 上运行。
