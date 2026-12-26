@@ -175,6 +175,10 @@ test('A/B 联调：曲库、队列、歌词、对轴共用 ID，写回只改选�
 
   // 5. 切歌不串字幕：全屏浮层分别显示各自歌词
   await alphaRow.getByRole('button', { name: '播放 ab-alpha' }).click();
+  await page.getByLabel('查看同步歌词').click();
+  await expect(page.getByRole('dialog', { name: '全屏沉浸式播放浮层' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '歌词工作台' })).toHaveCount(0);
+  await page.getByLabel('收起全屏播放浮层').click();
   await page.getByLabel('展开全屏沉浸式播放浮层').click();
   const overlay = page.getByRole('dialog', { name: '全屏沉浸式播放浮层' });
   await expect(overlay).toContainText('阿尔法第二句（已改）');
@@ -188,8 +192,7 @@ test('A/B 联调：曲库、队列、歌词、对轴共用 ID，写回只改选�
   // 6. 自动对轴页：选中 alpha，手动平移 0.5s 后写回，只影响 alpha
   await page.getByRole('button', { name: /自动对轴/ }).click();
   const songSelect = page.getByLabel('选择曲库歌曲');
-  const options = await songSelect.locator('option').allTextContents();
-  expect(options.some((text) => text.includes('ab-alpha'))).toBe(true);
+  await expect(songSelect).toContainText('ab-alpha');
   const alphaOption = await songSelect.locator('option').evaluateAll((els, title) => {
     const found = els.find((el) => (el.textContent ?? '').includes(title));
     return found ? (found as HTMLOptionElement).value : '';

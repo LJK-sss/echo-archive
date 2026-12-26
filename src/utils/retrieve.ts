@@ -89,7 +89,8 @@ export function retrieve(prompt: string, songs: Song[]) {
     .map((s) => s.artist);
   const terms = positive.split(/[，。\s,]+/).filter(Boolean);
   const focus = intent.matchedMoods.includes('专注');
-  const alternatives: { song: Song; reason: string; score: number }[] = [];
+  const alternatives: { song: Song; reason: string; score: number; detail?: string }[] =
+    [];
   const results = [];
   const { enabled, plays } = useLearning.getState();
   for (const song of songs) {
@@ -168,7 +169,19 @@ export function retrieve(prompt: string, songs: Song[]) {
       similarityScore * 5 +
       (enabled ? Math.min(0.35, (plays?.[song.id] ?? 0) * 0.07) : 0) +
       matches.reduce((n, t) => n + (bias[t] ?? 0) * 0.2, 0);
-    results.push({ song, reason, score });
+    const detail = [
+      direct ? '命中搜索词' : '',
+      matches.length ? '命中标签 · ' + matches.join('、') : '',
+      years.length ? '年份符合' : '',
+      artists.length ? '歌手符合' : '',
+      intent.matchedLanguages.length ? '语种符合' : '',
+      negative.length ? '已应用排除条件' : '',
+      enabled && plays?.[song.id] ? '收听记录参与排序' : '',
+      matches.some((t) => bias[t]) ? '个人偏好参与排序' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    results.push({ song, reason, score, detail });
   }
   return (results.length ? results : alternatives)
     .sort((a, b) => b.score - a.score)

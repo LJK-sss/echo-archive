@@ -16,10 +16,14 @@ test('智能整理分组、重试、盲标与刷新', async ({ page }) => {
       .getByRole('button', { name: /智能整理/ })
       .first()
       .click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByText('实验室', { exact: true }).click();
+  await page.getByLabel(/下一批整理开启对照实验/).check();
+  await page.getByLabel('关闭设置').click();
   await open();
   const dlg = page.getByRole('dialog', { name: '智能整理' });
-  await dlg.getByLabel(/对照实验/).check();
-  await dlg.getByText('开始模型增强').click();
+  await expect(dlg.getByText(/实验室已启用/)).toBeVisible();
+  await dlg.getByText('开始整理').click();
   await dlg.getByText('重试失败项').click({ timeout: 30000 });
   await expect(dlg.getByText(/失败 0 · 剩余 0/)).toBeVisible();
   const attempts = count;
@@ -28,6 +32,7 @@ test('智能整理分组、重试、盲标与刷新', async ({ page }) => {
   await open();
   await expect(dlg.getByText(/失败 0 · 剩余 0/)).toBeVisible();
   expect(count).toBe(attempts);
+  await dlg.getByText(/实验分组/).click();
   await dlg.getByRole('button', { name: /测试集/ }).click();
   await expect(dlg.getByText(/蓝调/)).toHaveCount(0);
   const first = dlg.locator('article').first();
@@ -44,4 +49,33 @@ test('智能整理分组、重试、盲标与刷新', async ({ page }) => {
   await expect(dlg.getByText(/已写入/).first()).toBeVisible();
   await dlg.getByText('撤销本批').click();
   await expect(dlg.getByText('已撤销 1 首')).toBeVisible();
+});
+
+test('同一首相同请求复用整理缓存，强制刷新才重新调用', async ({ page }) => {
+  let count = 0;
+  await page.route('**/api/organize', (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({ json: { model: 'mock', host: 'test' } });
+    count++;
+    expect(r.request().postDataJSON().network).toBe(false);
+    return r.fulfill({ json: { moods: ['怀旧'] } });
+  });
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/');
+  await page.locator('main li input[type=checkbox]').first().check();
+  await page
+    .getByRole('button', { name: /智能整理/ })
+    .first()
+    .click();
+  const dlg = page.getByRole('dialog', { name: '智能整理' });
+  for (const i of [0, 1, 2]) {
+    if (i) await dlg.getByText('重新选歌').click();
+    if (i === 2) {
+      await dlg.getByText(/高级选项/).click();
+      await dlg.getByLabel(/忽略缓存/).check();
+    }
+    await dlg.getByText('开始整理').click();
+    await expect(dlg.getByText(/已分析 1 · 失败 0/)).toBeVisible();
+    expect(count).toBe(i === 2 ? 2 : 1);
+  }
 });

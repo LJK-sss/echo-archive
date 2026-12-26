@@ -87,5 +87,10 @@ test('旧归档迁移、搜索与滚动基准', async ({ page }) => {
   }
   await page.reload();
   await expect(page.locator('main li').first()).toContainText('测试歌曲0');
-  await expect(page.getByText(/5000 首/).first()).toBeVisible();
+  await expect(
+    page
+      .locator('main')
+      .getByText(/5000 首/)
+      .first(),
+  ).toBeVisible();
 });

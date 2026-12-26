@@ -1,4 +1,6 @@
-import { requestAI } from './intelligence';
+import { accessArchivedAudio } from '../utils/archivedAudio';
+import { normalizeMood, normalizeLanguage } from '../utils/djIntent';
+import { requestAI, useAI } from './intelligence';
 import { archiveStorage } from './archiveStorage';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -49,7 +51,9 @@ export type Row = {
   local?: Record<string, number>;
   mixed?: Record<string, number>;
   inputs?: string[];
+  cached?: boolean;
   error?: boolean;
+  failure?: string;
   truth?: string[];
   applied?: Patch;
   before?: Patch;
@@ -57,6 +61,7 @@ export type Row = {
   ms?: number;
 };
 interface Job {
+  refresh?: boolean;
   network?: boolean;
   batch: string;
   rows: Row[];
@@ -125,16 +130,18 @@ export function sanitize(data: Record<string, unknown>, fields: Key[]) {
     } else if (k === 'vocal') {
       if (v === '有词' || v === '纯音乐') patch.vocal = v;
     } else if (k === 'moods' || k === 'genres') {
-      if (!Array.isArray(v)) continue;
+      if (!Array.isArray(v) && typeof v !== 'string') continue;
       const list = [
         ...new Set<string>(
-          v
+          (Array.isArray(v) ? v : [v])
             .filter((t) => typeof t === 'string' && t.trim() && t.length < 35)
             .map((t) => t.trim()),
         ),
       ];
       const result =
-        k === 'moods' ? list.filter((t) => moods.includes(t)) : genresOf(list);
+        k === 'moods'
+          ? list.map(normalizeMood).filter((t) => moods.includes(t))
+          : genresOf(list);
       if (result.length) patch[k] = result.slice(0, 3);
     } else if (
       typeof v === 'string' &&
@@ -142,43 +149,114 @@ export function sanitize(data: Record<string, unknown>, fields: Key[]) {
       v.length < 120 &&
       !['未知', '待补充', '未知歌手'].includes(v.trim())
     )
-      patch[k] = v.trim();
+      patch[k] = k === 'language' ? normalizeLanguage(v.trim()) : v.trim();
   }
   return patch;
 }
-async function analyze(song: Song, fields: Key[]) {
+class OrganizeFailure extends Error {}
+export function needsCatalog(song: Song, fields: Key[], file: Patch) {
+  return fields.some((k) => {
+    if (
+      k === 'moods' ||
+      k === 'vocal' ||
+      k === 'language' ||
+      (k === 'genres' && song.genresOrigin === 'manual')
+    )
+      return false;
+    const value = song[k];
+    if (!value || ['', '未知歌手', '待补充', '本地导入'].includes(String(value)))
+      return true;
+    return !!file[k] && !!String(file[k]) && !same(value, file[k]);
+  });
+}
+type Stored = { signature: string; expires: number; response: Record<string, unknown> };
+async function signatureFor(body: string, provider: string) {
+  if (!globalThis.crypto?.subtle || !provider) return '';
+  const bytes = new TextEncoder().encode(JSON.stringify([provider, body]));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash)).join('.');
+}
+async function analyze(song: Song, fields: Key[], provider: string) {
   const start = performance.now();
   const { text, audio, clean, embedded: e } = await inspectSong(song);
   const editions = detectEditions(song.title, song.album);
   const a = rankMoods(text, audio);
-  const response = await requestAI('/api/organize', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(48000),
-    body: JSON.stringify({
-      fields,
-      network: get().network,
-      duration: song.durationSec,
-      title: song.title.slice(0, 120),
-      artist: song.artist.slice(0, 120),
-      album: song.album.slice(0, 120),
-      lyrics: clean.slice(0, 600),
-      features: audio ? a.evidence[0].slice(0, 100) : '',
-    }),
+  const file: Patch = {
+    artist: e.artist,
+    album: e.album,
+    year: e.year,
+    genres: genresOf(e.rawGenres),
+    ...(editions.includes('instrumental') ? {} : { language: knownLanguage(e.language) }),
+    vocal: detectVocal(e.language, clean, editions),
+  };
+
+  const network =
+    !!get().network &&
+    useAI.getState().catalog !== false &&
+    needsCatalog(song, fields, file);
+  const body = JSON.stringify({
+    fields,
+    network,
+    duration: song.durationSec,
+    title: song.title.slice(0, 120),
+    artist: song.artist.slice(0, 120),
+    album: song.album.slice(0, 120),
+    lyrics: clean.slice(0, 600),
+    features: audio ? a.evidence[0].slice(0, 100) : '',
   });
-  if (response.status === 429)
-    cooldown =
-      Date.now() +
-      Math.min(
-        120000,
-        Math.max(5000, Number(response.headers.get('Retry-After')) * 1000 || 5000),
+  const key = 'organize:v1:' + song.id;
+  const signature = await signatureFor(body, provider);
+  const stored =
+    signature && !get().refresh
+      ? await accessArchivedAudio<Stored | undefined>('readonly', (s) =>
+          s.get(key),
+        ).catch(() => undefined)
+      : undefined;
+  const hit =
+    stored && stored.signature === signature && stored.expires > Date.now()
+      ? stored.response
+      : undefined;
+  async function load() {
+    const response = await requestAI('/api/organize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(48000),
+      body,
+    });
+    if (response.status === 429)
+      cooldown =
+        Date.now() +
+        Math.min(
+          120000,
+          Math.max(5000, Number(response.headers.get('Retry-After')) * 1000 || 5000),
+        );
+    if ([401, 503].includes(response.status)) {
+      stop = true;
+      const reason = await response.json().catch(() => null);
+      throw new OrganizeFailure(
+        response.status === 401
+          ? '体验码未通过'
+          : reason?.code === 'MODEL_AUTH_FAILED'
+            ? '模型密钥验证失败，请更新服务端密钥后重试'
+            : '模型服务不可用，请检查配置',
       );
-  if (!response.ok) throw Error();
-  const raw = await response.json();
-  const data = get().network ? raw.suggestions : raw;
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error();
+    }
+    if (!response.ok)
+      throw new OrganizeFailure(
+        response.status === 429
+          ? '请求过于频繁'
+          : response.status === 401
+            ? '体验码未通过'
+            : '服务返回 HTTP ' + response.status,
+      );
+    return response.json();
+  }
+  const raw = hit ?? (await load());
+  const data = network ? raw.suggestions : raw;
+  if (!data || typeof data !== 'object' || Array.isArray(data))
+    throw new OrganizeFailure('返回格式异常');
   const result = sanitize(data, fields);
-  if (Object.keys(data).length && !Object.keys(result).length) throw Error();
+  if (!Object.keys(result).length) throw new OrganizeFailure('没有可用的字段建议');
   if (result.language === '纯音乐' && fields.includes('vocal')) {
     if (detectVocal(e.language, clean, editions) === '纯音乐') result.vocal = '纯音乐';
   }
@@ -194,19 +272,18 @@ async function analyze(song: Song, fields: Key[]) {
   }
   if (result.vocal && result.vocal !== detectVocal(e.language, clean, editions))
     delete result.vocal;
-  const file: Patch = {
-    artist: e.artist,
-    album: e.album,
-    year: e.year,
-    genres: genresOf(e.rawGenres),
-    ...(editions.includes('instrumental') ? {} : { language: knownLanguage(e.language) }),
-    vocal: detectVocal(e.language, clean, editions),
-  };
+
+  if (!hit && signature && !raw.unavailable && Object.keys(result).length) {
+    await accessArchivedAudio('readwrite', (s) =>
+      s.put({ signature, response: raw, expires: Date.now() + 7 * 86400000 }, key),
+    ).catch(() => undefined);
+  }
   return {
     result,
     reference: raw.reference,
     web: raw.web,
-    lookupState: get().network
+    cached: !!hit,
+    lookupState: network
       ? raw.unavailable
         ? '目录暂不可用'
         : raw.reference
@@ -227,33 +304,46 @@ let stop = false;
 export function stopAfterCurrent() {
   stop = true;
 }
-export async function run(retry: boolean) {
+export async function run(retry: boolean, provider = '') {
   if (get().running) return;
   stop = false;
   set({ running: true });
   try {
     const waiting = get().rows.filter((r) => !r.result && !!r.error === retry);
     let cursor = 0;
-    async function lane() {
+    async function lane(firstOnly = false) {
       while (cursor < waiting.length) {
         const row = waiting[cursor++];
         while (!stop && Date.now() < cooldown)
           await new Promise((resolve) => setTimeout(resolve, 250));
         if (stop) break;
         const song = useMusicStore.getState().songs.find((s) => s.id === row.id);
-        let patch: Partial<Row> = { error: true };
+        let patch: Partial<Row> = { error: true, failure: '歌曲已移出曲库' };
         if (song) {
           set({ attempts: get().attempts + 1 });
           try {
-            patch = { ...(await analyze(song, get().fields)), error: false };
-          } catch {
-            /* retry explicitly */
+            patch = {
+              ...(await analyze(song, get().fields, provider)),
+              error: false,
+              failure: undefined,
+            };
+          } catch (err) {
+            patch.failure =
+              err instanceof OrganizeFailure
+                ? err.message
+                : err instanceof Error && err.name === 'TimeoutError'
+                  ? '请求超时'
+                  : err instanceof SyntaxError
+                    ? '返回格式异常'
+                    : '读取或请求失败';
           }
         }
         set({ rows: get().rows.map((r) => (r.id === row.id ? { ...r, ...patch } : r)) });
+        if (firstOnly) return;
       }
     }
-    await Promise.all([lane(), lane(), lane()]);
+    await lane(true);
+    if (!stop) await Promise.all([lane(), lane(), lane()]);
   } finally {
     set({ running: false });
   }
@@ -325,8 +415,10 @@ export function report(rows: Row[], weak: boolean, group: number) {
 export function trusted(r: Row, k: Key) {
   const value = r.result?.[k];
   if (!value) return false;
+  if (k === 'genres' && r.original.genresOrigin === 'manual') return false;
+  if (k === 'album' && r.reference?.album && r.reference.album !== value) return false;
   if (k === 'year' && r.reference?.year && r.reference.year !== value) return false;
-  if (k === 'moods') return !r.original.moods?.length && same(value, predict(r.local));
+  if (k === 'moods') return false;
   if (k === 'vocal')
     return (
       (!r.original.vocal || r.original.vocal === '未知') && same(value, r.file?.vocal)

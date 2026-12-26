@@ -299,7 +299,7 @@ export function ListeningFeedback({
         {reason === 'divergence'
           ? '基础建议与个性化建议不一致，所以优先问你'
           : reason === 'first'
-            ? '已听过半，首次邀请你标注。可在统计页调整提醒频率'
+            ? '已听过半，首次邀请你标注。可在设置中调整提醒频率'
             : reason === 'each'
               ? '已听过半，这首歌还没有人工标注'
               : '随机抽样：只问少量歌曲，不会逐首追问'}
@@ -334,7 +334,7 @@ export function ListeningFeedback({
             clearFreeze(id);
             useLearning.setState({ reminders: false });
             show('');
-            useMusicStore.getState().showToast('success', '已关闭，可在统计页重新开启');
+            useMusicStore.getState().showToast('success', '已关闭，可在设置中重新开启');
           }}
         >
           不再提醒

@@ -108,6 +108,7 @@ test('听满五成后自主标注，跳进度不触发，保存并刷新保留',
   ).toBe('listen');
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole('button', { name: /数据统计/ }).click();
+  await page.getByText('学习记录与评估').click();
   await expect(page.getByText('听后提问 · 共显示 1 次')).toBeVisible();
   await expect(page.getByText('跳过 0 次 · 确认 0 次 · 修改 1 次')).toBeVisible();
   await expect(page.getByText('样本还少（只有 1 次）')).toBeVisible();
@@ -206,12 +207,13 @@ test('联网核对须主动启用，展示版本来源和冲突', async ({ page 
   await page.locator('main li input[type=checkbox]').first().check();
   await page.getByRole('button', { name: /智能整理/ }).click();
   const dialog = page.getByRole('dialog', { name: '智能整理' });
+  await dialog.getByText('高级选项').click();
   await expect(dialog.getByLabel(/联网核对/)).not.toBeChecked();
   await dialog.getByLabel(/联网核对/).check();
-  await dialog.getByText('开始模型增强').click();
+  await dialog.getByText('开始整理').click();
   expect(sent).toBe(0);
   page.once('dialog', (d) => d.accept());
-  await dialog.getByText('开始模型增强').click();
+  await dialog.getByText('开始整理').click();
   await expect(dialog.getByText(/与目录冲突/)).toBeVisible();
   await expect(dialog.getByRole('link')).toHaveAttribute('href', /music.apple.com/);
   expect(sent).toBe(1);

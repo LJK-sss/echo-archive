@@ -231,6 +231,7 @@ test('custom metadata and covers survive reload', async ({ page }) => {
   await page.getByLabel('更多分组').selectOption('language');
   await expect(page.locator('strong[title=法语] + span')).toHaveText('1 首');
   await page.getByRole('button', { name: /数据统计/ }).click();
+  await page.getByLabel('分布维度').selectOption('情绪');
   await expect(page.getByText('悠闲', { exact: true })).toBeVisible();
 });
 
@@ -454,7 +455,7 @@ test('作业场景本地点歌和听后频率切换', async ({ page }) => {
   await page.getByLabel('点歌描述').fill('来些适合我写作业的歌');
   await page.getByLabel('提交 AI 点歌').click();
   await expect(page.locator('main strong').first()).toBeVisible();
-  await page.getByRole('button', { name: /数据统计/ }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
   const group = page.getByRole('group', { name: '听后提醒频率' });
   await expect(group.getByRole('button', { name: '逐首提醒' })).toHaveAttribute(
     'aria-pressed',

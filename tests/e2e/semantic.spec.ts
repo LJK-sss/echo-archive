@@ -35,6 +35,6 @@ test('关闭云端后陌生描述留在本机', async ({ page }) => {
   await page.getByRole('button', { name: 'AI 点歌', exact: true }).click();
   await page.getByLabel('点歌描述').fill('写作业');
   await page.getByLabel('提交 AI 点歌').click();
-  await expect(page.getByText(/仅本地匹配 · 可在数据统计/)).toBeVisible();
+  await expect(page.getByText(/仅本地匹配 · 可在设置中/)).toBeVisible();
   expect(calls).toBe(0);
 });

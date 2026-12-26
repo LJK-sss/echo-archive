@@ -1366,7 +1366,7 @@ export function MultiTrackCanvas({
             }`}
           >
             <div className="flex items-center gap-1">
-              <span className="truncate font-mono text-[10px] leading-tight text-slate-500 dark:text-slate-400">
+              <span className="truncate tabular-nums text-[10px] leading-tight text-slate-500 dark:text-slate-400">
                 {formatLrcTime(block.beginSec)} - {formatLrcTime(block.endSec)}
               </span>
               {isExcluded && (
@@ -1377,7 +1377,7 @@ export function MultiTrackCanvas({
               {hasVisibleShiftBadge && shiftDeltaSec !== undefined && (
                 <span
                   title={`相较对轴前偏移 ${formatShiftDeltaSec(shiftDeltaSec)}`}
-                  className={`shrink-0 rounded px-1 py-0.2 font-mono text-[9px] font-bold leading-tight ${
+                  className={`shrink-0 rounded px-1 py-0.2 tabular-nums text-[9px] font-bold leading-tight ${
                     shiftDeltaSec > 0
                       ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
                       : 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
@@ -1534,11 +1534,11 @@ export function MultiTrackCanvas({
 
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-100">
+                <span className="tabular-nums text-xs font-bold text-slate-800 dark:text-slate-100">
                   {formatLrcTime(activeTimeSec)}
                 </span>
                 <span className="text-xs text-slate-400">/</span>
-                <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                <span className="tabular-nums text-xs text-slate-500 dark:text-slate-400">
                   {formatDisplayTime(effectiveDurationSec)}
                 </span>
                 {auditionTrackMode === 'vocals' && (
@@ -1686,7 +1686,7 @@ export function MultiTrackCanvas({
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
-            <span className="min-w-[54px] text-center font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200">
+            <span className="min-w-[54px] text-center tabular-nums text-[11px] font-bold text-slate-700 dark:text-slate-200">
               {pxPerSec}px/s
             </span>
             <button
@@ -1886,7 +1886,7 @@ export function MultiTrackCanvas({
                         }`}
                       >
                         <div className="flex items-center gap-1">
-                          <span className="truncate font-mono text-[10px] leading-tight opacity-75">
+                          <span className="truncate tabular-nums text-[10px] leading-tight opacity-75">
                             {formatLrcTime(block.beginSec)} -{' '}
                             {formatLrcTime(block.endSec)}
                           </span>

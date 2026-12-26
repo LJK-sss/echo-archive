@@ -111,7 +111,7 @@ export function LrcPreviewPanel({
                   className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                 >
                   <span
-                    className={`shrink-0 font-mono text-[11px] ${
+                    className={`shrink-0 tabular-nums text-[11px] ${
                       isExcluded
                         ? 'text-slate-500 line-through decoration-black/80 decoration-[1.5px] dark:text-slate-500'
                         : isActive
@@ -158,7 +158,7 @@ export function LrcPreviewPanel({
                       <span>{issueLabels.join(' / ')}</span>
                     </span>
                   )}
-                  <span className="shrink-0 font-mono text-[10px] text-slate-400">
+                  <span className="shrink-0 tabular-nums text-[10px] text-slate-400">
                     {(block.endSec - block.beginSec).toFixed(2)}s
                   </span>
                 </button>

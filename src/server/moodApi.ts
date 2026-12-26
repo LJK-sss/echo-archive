@@ -251,13 +251,20 @@ export function createMoodHandler(
         res.setHeader('Retry-After', response.headers.get('Retry-After') || '5');
         return send(429, []);
       }
+      if (organize && response.status === 401)
+        return send(503, { code: 'MODEL_AUTH_FAILED' });
       if (!response.ok) return send(502, []);
       const data = await response.json();
       const tags = JSON.parse(
         data.choices[0].message.content.replace(/^```(?:json)?|```$/g, ''),
       );
       if (intent) {
-        const plan = parseIntent(tags);
+        let plan;
+        try {
+          plan = parseIntent(tags);
+        } catch {
+          return send(422, { code: 'UNCLEAR_INTENT' });
+        }
         if (!query.includes(plan.scene)) plan.scene = '';
         return send(200, plan);
       }

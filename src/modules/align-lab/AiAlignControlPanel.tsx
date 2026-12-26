@@ -296,7 +296,7 @@ export function AiAlignControlPanel({
                 if (e.key === 'Enter') handleConfirmUrl();
               }}
               placeholder={DEFAULT_ALIGN_API_URL}
-              className="min-w-0 flex-1 rounded-xl border border-slate-200/80 bg-white/85 px-3 py-1.5 font-mono text-xs text-slate-800 outline-none transition focus:border-rose-400 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200/80 bg-white/85 px-3 py-1.5 tabular-nums text-xs text-slate-800 outline-none transition focus:border-rose-400 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
             />
             <div className="flex items-center gap-1.5">
               <button
@@ -577,7 +577,7 @@ export function AiAlignControlPanel({
                 const parsed = Number(e.target.value);
                 onOffsetSecChange(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
               }}
-              className="w-full min-w-0 rounded-xl border border-slate-200/80 bg-white/85 px-2.5 py-1.5 font-mono text-xs font-semibold text-slate-800 outline-none transition focus:border-rose-400 disabled:opacity-50 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
+              className="w-full min-w-0 rounded-xl border border-slate-200/80 bg-white/85 px-2.5 py-1.5 tabular-nums text-xs font-semibold text-slate-800 outline-none transition focus:border-rose-400 disabled:opacity-50 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-100"
             />
             <button
               type="button"
@@ -693,7 +693,7 @@ export function AiAlignControlPanel({
                 ? '[00:12.34]每行可保留 LRC 时间戳，直接粘贴即可...'
                 : '每行一句歌词，直接粘贴即可...'
             }
-            className="w-full rounded-xl border border-slate-200/80 bg-white/85 p-2.5 font-mono text-xs leading-relaxed text-slate-800 outline-none transition focus:border-rose-400 disabled:opacity-60 dark:border-white/15 dark:bg-slate-900/75 dark:text-slate-100"
+            className="w-full rounded-xl border border-slate-200/80 bg-white/85 p-2.5 tabular-nums text-xs leading-relaxed text-slate-800 outline-none transition focus:border-rose-400 disabled:opacity-60 dark:border-white/15 dark:bg-slate-900/75 dark:text-slate-100"
           />
         </div>
       )}
@@ -722,7 +722,7 @@ export function AiAlignControlPanel({
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+              <span className="tabular-nums text-xs font-bold text-slate-700 dark:text-slate-200">
                 {Math.min(100, Math.max(0, Math.round(activeJob.progress)))}%
               </span>
               {isJobCancelled && (
@@ -827,7 +827,7 @@ export function AiAlignControlPanel({
                 {alignResult.healthReport.tailsTrimmedCount} 处长尾音
               </span>
               {alignResult.timing && (
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
                   耗时 {alignResult.timing.totalSec.toFixed(1)}s
                   {alignResult.cacheHit ? '（命中人声缓存）' : ''}
                 </span>
@@ -878,7 +878,7 @@ export function AiAlignControlPanel({
                       className="inline-flex max-w-[260px] items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-700 transition hover:bg-red-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 dark:text-red-300"
                     >
                       <Play className="h-2.5 w-2.5 shrink-0 fill-current" />
-                      <span className="shrink-0 font-mono font-bold">
+                      <span className="shrink-0 tabular-nums font-bold">
                         {formatLrcTime(line.beginSec)}
                       </span>
                       <span className="shrink-0 rounded bg-red-500/20 px-1 text-[10px] font-bold">

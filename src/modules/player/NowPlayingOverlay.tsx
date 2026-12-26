@@ -264,12 +264,6 @@ export function NowPlayingOverlay() {
           >
             <ListMusic className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">播放队列</span>
-            <span
-              data-testid="overlay-queue-count"
-              className="accent-btn inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
-            >
-              {queue.length}
-            </span>
           </button>
 
           <button
@@ -343,7 +337,8 @@ export function NowPlayingOverlay() {
               {currentSong.title}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              {currentSong.artist} · {currentSong.album} · {currentSong.year}
+              {currentSong.artist} · {currentSong.album}
+              {currentSong.year > 0 ? ' · ' + currentSong.year : ''}
             </p>
             {currentSong.moods.length > 0 && (
               <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">

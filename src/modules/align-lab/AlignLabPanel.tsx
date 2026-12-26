@@ -1223,7 +1223,7 @@ export function AlignLabPanel() {
                 key={delta}
                 type="button"
                 onClick={() => handleGlobalShift(delta)}
-                className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 font-mono text-[11px] font-semibold text-slate-700 transition hover:bg-slate-900/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-slate-200 dark:hover:bg-white/10"
+                className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 tabular-nums text-[11px] font-semibold text-slate-700 transition hover:bg-slate-900/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 dark:text-slate-200 dark:hover:bg-white/10"
               >
                 {delta < 0 ? (
                   <Minus className="h-2.5 w-2.5" />

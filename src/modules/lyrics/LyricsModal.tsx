@@ -131,7 +131,7 @@ function LyricsEditor({ song }: { song: Song }) {
           label={playing ? '暂停试听' : '播放试听'}
           onClick={() => (playing ? store.pause() : audition())}
         />
-        <span className="font-mono tabular-nums">
+        <span className="tabular-nums tabular-nums">
           {formatLrcTime(store.currentSongId === song.id ? store.currentTime : 0)}
         </span>
         <span className="ml-auto text-xs opacity-75">整体调时 · 100 ms</span>
@@ -150,7 +150,7 @@ function LyricsEditor({ song }: { song: Song }) {
             }}
             spellCheck={false}
             placeholder="[00:00.00]第一句"
-            className="mt-2 block h-64 w-full resize-none leading-6 rounded-xl bg-black/10 p-3 font-mono dark:bg-black/30"
+            className="mt-2 block h-64 w-full resize-none leading-6 rounded-xl bg-black/10 p-3 tabular-nums dark:bg-black/30"
           />
         </label>
         <div>

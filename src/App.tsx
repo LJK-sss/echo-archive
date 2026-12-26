@@ -1,16 +1,36 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ToastContainer } from './components/ToastContainer';
 import { STYLE_PRESETS } from './data/mockSongs';
 import { AiDjPanel } from './modules/ai-dj/AiDjPanel';
-import { AlignLabPanel } from './modules/align-lab/AlignLabPanel';
+
 import { LibraryView } from './modules/library/LibraryView';
 import { LyricsModal } from './modules/lyrics/LyricsModal';
 import { GlobalPlayer } from './modules/player/GlobalPlayer';
 import { NowPlayingOverlay } from './modules/player/NowPlayingOverlay';
-import { StatsDashboard } from './modules/stats/StatsDashboard';
+
 import { useMusicStore } from './store/useMusicStore';
 
+function LoadError() {
+  return (
+    <div role="alert" className="glass-panel rounded-xl p-5">
+      页面加载失败，请检查网络。
+      <button className="accent-text p-2" onClick={() => location.reload()}>
+        刷新页面
+      </button>
+    </div>
+  );
+}
+const AlignLabPanel = lazy(() =>
+  import('./modules/align-lab/AlignLabPanel')
+    .then((m) => ({ default: m.AlignLabPanel }))
+    .catch(() => ({ default: LoadError })),
+);
+const StatsDashboard = lazy(() =>
+  import('./modules/stats/StatsDashboard')
+    .then((m) => ({ default: m.StatsDashboard }))
+    .catch(() => ({ default: LoadError })),
+);
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
   const r = Number.parseInt(clean.slice(0, 2), 16);
@@ -71,7 +91,7 @@ export default function App() {
         />
       </div>
 
-      {/* 三段式客户端框架：预挂载全部模块入口，开发期锁定 */}
+      {/* 全局播放器保持挂载，统计与对轴按需加载 */}
       <div className="flex h-screen w-screen overflow-hidden">
         <Sidebar
           mobileOpen={mobileSidebarOpen}
@@ -83,8 +103,16 @@ export default function App() {
           <main className="mx-auto max-w-6xl px-4 pb-40 pt-6 sm:px-8 md:pb-32 sm:pt-8">
             {activeTab === 'library' && <LibraryView />}
             {activeTab === 'ai-dj' && <AiDjPanel />}
-            {activeTab === 'stats' && <StatsDashboard />}
-            {activeTab === 'align-lab' && <AlignLabPanel />}
+            <Suspense
+              fallback={
+                <p role="status" className="p-4 text-sm opacity-75">
+                  正在加载页面…
+                </p>
+              }
+            >
+              {activeTab === 'stats' && <StatsDashboard />}
+              {activeTab === 'align-lab' && <AlignLabPanel />}
+            </Suspense>
           </main>
         </div>
       </div>

@@ -190,6 +190,40 @@ input[type='checkbox'] {
   accent-color: var(--accent);
   cursor: pointer;
 }
+@media (forced-colors: none) {
+  input[type='checkbox'] {
+    appearance: none;
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    vertical-align: middle;
+    display: inline-grid;
+    place-content: center;
+    border-radius: 5px;
+    border: 1.5px solid rgb(130 145 170 / 75%);
+    background: rgb(130 145 170 / 8%);
+    transition:
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+  input[type='checkbox']:is(:hover, :checked, :indeterminate) {
+    border-color: var(--accent);
+  }
+  input[type='checkbox']:is(:checked, :indeterminate) {
+    background: var(--accent);
+  }
+  input[type='checkbox']:checked::after,
+  input[type='checkbox']:indeterminate::after {
+    content: '';
+    width: 11px;
+    height: 10px;
+    background: white;
+    clip-path: polygon(0 48%, 14% 32%, 40% 59%, 85% 7%, 100% 22%, 40% 93%);
+  }
+  input[type='checkbox']:indeterminate::after {
+    clip-path: inset(40% 5%);
+  }
+}
 button:disabled,
 input:disabled {
   cursor: not-allowed;

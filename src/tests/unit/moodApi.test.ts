@@ -156,6 +156,15 @@ describe('mood api handler', () => {
     expect(sent.messages[1].content).toBe(MOOD_PAYLOAD);
   });
 
+  it('distinguishes upstream credentials from the team code', async () => {
+    const handler = createMoodHandler(ENV, 'organize', {
+      fetchImpl: vi.fn(async () => reply({}, 401)) as unknown as typeof fetch,
+    });
+    expect(await call(handler, request('POST', MOOD_PAYLOAD))).toMatchObject({
+      status: 503,
+      body: { code: 'MODEL_AUTH_FAILED' },
+    });
+  });
   it('passes through upstream 429 and turns failures into 502', async () => {
     const limited = createMoodHandler(ENV, 'mood', {
       fetchImpl: vi.fn(async () =>

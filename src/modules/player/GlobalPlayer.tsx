@@ -50,7 +50,7 @@ export function GlobalPlayer() {
   const incrementPlayCount = useMusicStore((s) => s.incrementPlayCount);
   const handleAudioError = useMusicStore((s) => s.handleAudioError);
   const resetConsecutiveErrors = useMusicStore((s) => s.resetConsecutiveErrors);
-  const openLyricsModal = useMusicStore((s) => s.openLyricsModal);
+
   const setNowPlayingOpen = useMusicStore((s) => s.setNowPlayingOpen);
 
   const effectiveDuration = useAudioDuration(currentSong?.durationSec ?? 0);
@@ -431,16 +431,17 @@ export function GlobalPlayer() {
             />
           </div>
 
-          {/* 右栏：词入口 + 静音/音量滑块 + 播放队列按钮(带数量角标) */}
+          {/* 右栏：词入口 + 静音/音量滑块 + 播放队列按钮 */}
           <div className="col-start-2 row-start-1 flex items-center justify-end gap-2 md:w-56 lg:w-72">
             <button
               type="button"
               disabled={!currentSong}
               onClick={() => {
-                if (currentSong) openLyricsModal(currentSong.id);
+                setIsQueueOpen(false);
+                setNowPlayingOpen(true);
               }}
-              title="打开歌词工作台"
-              aria-label="打开歌词工作台"
+              title="查看同步歌词"
+              aria-label="查看同步歌词"
               className="flex h-7 w-7 items-center justify-center rounded-lg border border-black/15 text-xs font-semibold text-slate-700 transition hover:bg-black/5 disabled:opacity-40 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/10"
             >
               词
@@ -466,12 +467,6 @@ export function GlobalPlayer() {
               }`}
             >
               <ListMusic className="h-4 w-4" />
-              <span
-                data-testid="footer-queue-count"
-                className="accent-btn -mr-1 inline-flex min-w-[18px] items-center justify-center rounded-full px-1 py-0.5 text-[10px] font-bold leading-none text-white"
-              >
-                {queue.length}
-              </span>
             </button>
           </div>
         </div>

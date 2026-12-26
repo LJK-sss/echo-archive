@@ -73,7 +73,7 @@ export function recall(text: string) {
 }
 export function findSongs(p: Plan, songs: Song[]) {
   const { enabled, plays } = useLearning.getState();
-  const results: { song: Song; score: number; reason: string }[] = [],
+  const results: { song: Song; reason: string; score: number; detail?: string }[] = [],
     fallback: typeof results = [];
   for (const song of songs) {
     if (!song.audioUrl || song.isDemoBrokenAudio) continue;
@@ -123,7 +123,22 @@ export function findSongs(p: Plan, songs: Song[]) {
     ]
       .filter(Boolean)
       .join(' · ');
-    (near ? fallback : results).push({ song, score, reason });
+    const detail = [
+      near ? '未命中专注，按平静或纯音乐放宽匹配' : '',
+      matches.length ? '命中情绪 · ' + matches.join('、') : '',
+      p.genres.length ? '曲风符合' : '',
+      p.languages.length ? '语种符合' : '',
+      p.vocal ? '人声符合' : '',
+      p.artists.length ? '歌手符合' : '',
+      p.titles.length ? '歌名符合' : '',
+      p.from || p.to ? '年份符合' : '',
+      p.exclude.length ? '已应用排除条件' : '',
+      enabled && plays?.[song.id] ? '收听记录参与排序' : '',
+      matches.some((t) => bias[t]) ? '个人偏好参与排序' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    (near ? fallback : results).push({ song, score, reason, detail });
   }
   return (results.length ? results : fallback)
     .sort((a, b) => b.score - a.score)

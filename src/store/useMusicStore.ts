@@ -373,12 +373,14 @@ export const useMusicStore = create<MusicStore>()(
         if (!song) return;
 
         if (!song.hasArchivedAudio && typeof indexedDB !== 'undefined')
-          void accessArchivedAudio('readwrite', (store) =>
-            store.delete('cover:track:' + songId),
-          ).catch(() => get().showToast('error', '封面清理失败'));
+          void accessArchivedAudio('readwrite', (store) => {
+            store.delete('organize:v1:' + songId);
+            return store.delete('cover:track:' + songId);
+          }).catch(() => get().showToast('error', '封面清理失败'));
         if (song.hasArchivedAudio) {
           try {
             await accessArchivedAudio('readwrite', (store) => {
+              store.delete('organize:v1:' + songId);
               store.delete('tags:1:' + songId);
               store.delete('features:1:' + songId);
               store.delete('cover:track:' + songId);

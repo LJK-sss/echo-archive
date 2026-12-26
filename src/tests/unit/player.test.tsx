@@ -38,9 +38,7 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
     const targetLine = firstSongLines[2];
     render(<GlobalPlayer />);
 
-    expect(screen.getByTestId('footer-queue-count')).toHaveTextContent(
-      String(MOCK_SONGS.length),
-    );
+    expect(screen.getByRole('button', { name: '播放队列' })).not.toHaveTextContent(/\d/);
     expect(screen.getByTestId('player-live-lyric')).toHaveTextContent(
       firstSongLines[0].text,
     );
@@ -279,9 +277,7 @@ describe('GlobalPlayer, PlayQueueDrawer & NowPlayingOverlay', () => {
     const overlayQueueBtn = within(dialog).getByRole('button', {
       name: '全屏播放队列',
     });
-    expect(within(overlayQueueBtn).getByTestId('overlay-queue-count')).toHaveTextContent(
-      String(MOCK_SONGS.length),
-    );
+    expect(overlayQueueBtn).not.toHaveTextContent(/\d/);
 
     // 展开全屏播放队列抽屉并切歌
     fireEvent.click(overlayQueueBtn);

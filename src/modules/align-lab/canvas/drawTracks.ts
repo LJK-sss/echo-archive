@@ -84,7 +84,7 @@ export function drawRulerTrack({
   const subStep = majorStep === 1 ? 0.1 : majorStep === 2 ? 0.5 : 1;
   const firstSub = Math.floor(startSec / subStep) * subStep;
 
-  ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = `600 10px ${getComputedStyle(ctx.canvas).fontFamily}`;
   ctx.textBaseline = 'top';
 
   for (let t = firstSub; t <= endSec + subStep; t = Number((t + subStep).toFixed(2))) {

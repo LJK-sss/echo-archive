@@ -1,3 +1,4 @@
+import { summary, useDjUsage } from '../../services/djUsage';
 import { accessArchivedAudio } from '../../utils/archivedAudio';
 import { useAI, today, disclosure } from '../../services/intelligence';
 import { resetVectors } from '../../services/semantic';
@@ -12,41 +13,26 @@ const SOURCE_LABEL: Record<NonNullable<Example['source']>, string> = {
   batch: '批量采纳',
 };
 
-export function LearningReport() {
+export function Preferences() {
   const { enabled, examples, reminders, reminderMode, plays, askStats } = useLearning();
   const ai = useAI();
-  const songs = useMusicStore((s) => s.songs);
-  const titleOf = (id: string) => songs.find((s) => s.id === id)?.title ?? '已移除的歌曲';
   const ask = { ...EMPTY_ASK_STATS, ...(askStats ?? {}) };
-  const recent = examples.slice(-3).reverse();
-  const personal = examples.filter((e) => e.source === 'listen');
-  const paired = personal.filter((e) => e.prior);
-  const pairs = examples.filter(
-    (e) => e.hybrid && e.source !== 'batch' && e.source !== 'listen',
-  );
-  const average = (field: 'prior' | 'prediction') =>
-    (
-      paired.reduce((sum, e) => sum + f1(e[field] ?? [], e.actual), 0) / paired.length
-    ).toFixed(2);
-  const independentChange = paired.reduce(
-    (n, e) => n + Number(f1(e.prediction, e.actual) < 1),
-    0,
-  );
-  const edited = examples.filter((e) => e.source === 'edit').length;
-  const accepted = examples.filter((e) => e.source === 'accept').length;
-  const changed = examples.filter((e) => f1(e.prediction, e.actual) < 1);
   return (
-    <section className="glass-panel space-y-4 rounded-2xl p-5 text-sm">
-      <div className="flex flex-wrap items-center gap-3">
-        <h3 className="mr-auto font-bold">智能设置</h3>
+    <div className="text-sm">
+      {' '}
+      <div className="flex flex-wrap items-center gap-4 border-t border-slate-400/20 py-4">
+        <h3 className="w-full font-bold text-base">智能设置</h3>
         <button
           className="accent-text"
           onClick={async () => {
             try {
-              await accessArchivedAudio('readwrite', (s) => s.delete('mood:cloud:v1'));
+              await accessArchivedAudio('readwrite', (s) => {
+                s.delete(IDBKeyRange.bound('organize:v1:', 'organize:v1:\uffff'));
+                return s.delete('mood:cloud:v1');
+              });
               useMusicStore
                 .getState()
-                .showToast('success', '已清空情绪分析缓存，歌曲标签保留');
+                .showToast('success', '已清空整理和情绪分析缓存，歌曲标签保留');
             } catch {
               useMusicStore.getState().showToast('error', '清空缓存失败');
             }
@@ -54,7 +40,7 @@ export function LearningReport() {
         >
           清空分析缓存
         </button>
-        <label>
+        <label className="flex items-center gap-2">
           <input
             type="checkbox"
             checked={!!ai.cloud}
@@ -64,7 +50,7 @@ export function LearningReport() {
           />{' '}
           自动云端分析
         </label>
-        <label>
+        <label className="flex items-center gap-2">
           <input
             type="checkbox"
             checked={ai.semantic}
@@ -75,7 +61,7 @@ export function LearningReport() {
           />{' '}
           本地语义匹配
         </label>
-        <label>
+        <label className="flex items-center gap-2">
           每日上限{' '}
           <select
             className="rounded-lg bg-slate-800 p-2 text-white"
@@ -92,8 +78,8 @@ export function LearningReport() {
           次，点歌和情绪分析共享。首次语义匹配需加载本地模型和运行库。关闭本地学习后不使用点歌记忆。
         </p>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <h3 className="mr-auto font-bold">个人偏好学习</h3>
+      <div className="flex flex-wrap items-center gap-4 border-t border-slate-400/20 py-4">
+        <h3 className="w-full font-bold text-base">个人偏好学习</h3>
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -154,6 +140,64 @@ export function LearningReport() {
           重置学习
         </button>
       </div>
+      <p className="text-xs opacity-75">
+        实际听满一半才提醒，拖动跳过不计。人工标注过的歌和实验保留组不问，同一首 7
+        天内不重复。后台或弹窗打开时暂缓，只保留最近一首。
+        {reminderMode === 'sample'
+          ? '智能抽样优先询问分歧大的歌曲，其余约抽取四分之一。12 小时内避开相同歌手或曲风，每次至少间隔 5 分钟，每个标签页最多 3 次。'
+          : '逐首提醒包括批量采纳过的歌曲。'}
+      </p>
+    </div>
+  );
+}
+export function LearningReport() {
+  const usage = summary(useDjUsage());
+  const ai = useAI();
+  const { examples, askStats } = useLearning();
+  const songs = useMusicStore((s) => s.songs);
+  const titleOf = (id: string) => songs.find((s) => s.id === id)?.title ?? '已移除的歌曲';
+  const ask = { ...EMPTY_ASK_STATS, ...(askStats ?? {}) };
+  const recent = examples.slice(-3).reverse();
+  const personal = examples.filter((e) => e.source === 'listen');
+  const paired = personal.filter((e) => e.prior);
+  const pairs = examples.filter(
+    (e) => e.hybrid && e.source !== 'batch' && e.source !== 'listen',
+  );
+  const average = (field: 'prior' | 'prediction') =>
+    (
+      paired.reduce((sum, e) => sum + f1(e[field] ?? [], e.actual), 0) / paired.length
+    ).toFixed(2);
+  const independentChange = paired.reduce(
+    (n, e) => n + Number(f1(e.prediction, e.actual) < 1),
+    0,
+  );
+  const edited = examples.filter((e) => e.source === 'edit').length;
+  const accepted = examples.filter((e) => e.source === 'accept').length;
+  const changed = examples.filter((e) => f1(e.prediction, e.actual) < 1);
+  return (
+    <section className="glass-panel space-y-4 rounded-2xl p-5 text-sm">
+      <h4 className="font-semibold">今日点歌与调用</h4>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {[
+          ['点歌次数', usage.total],
+          ['记忆命中率', usage.rate],
+          ['云端解析成功', usage.cloud],
+          ['手动调整次数', usage.corrected],
+        ].map(([name, value]) => (
+          <div className="rounded-2xl bg-slate-400/10 p-3" key={name}>
+            <span className="text-xs opacity-75">{name}</span>
+            <strong className="mt-1 block text-xl tabular-nums">{value}</strong>
+          </div>
+        ))}
+      </div>
+      <p>
+        本地记忆 {usage.exact} 次 · 语义复用 {usage.semantic} 次 · 仅本地 {usage.local} 次
+        · 解析回退 {usage.fallback} 次
+      </p>
+      <p className="text-xs opacity-75">
+        命中率按两类记忆命中次数占已完成点歌的比例计算。今日点歌与情绪分析共使用自动调用额度{' '}
+        {ai.day === today() ? ai.used : 0} / {ai.limit}，含失败尝试，不代表实际账单。
+      </p>
       <h4 className="font-semibold">听后提问 · 共显示 {ask.shown} 次</h4>
       <p>
         跳过 {ask.skipped} 次 · 确认 {ask.confirmed} 次 · 修改 {ask.modified} 次 ·
@@ -164,13 +208,6 @@ export function LearningReport() {
           样本还少（只有 {ask.shown} 次），这些数字只作记录，暂不据此下结论。
         </p>
       ) : null}
-      <p className="text-xs opacity-75">
-        实际听满一半才提醒，拖动跳过不计。人工标注过的歌和实验保留组不问，同一首 7
-        天内不重复。后台或弹窗打开时暂缓，只保留最近一首。
-        {reminderMode === 'sample'
-          ? '智能抽样优先询问分歧大的歌曲，其余约抽取四分之一。12 小时内避开相同歌手或曲风，每次至少间隔 5 分钟，每个标签页最多 3 次。'
-          : '逐首提醒包括批量采纳过的歌曲。'}
-      </p>
       <h4 className="font-semibold">
         最近变化 · 最近 {recent.length} 条 / 共 {examples.length} 条反馈
       </h4>

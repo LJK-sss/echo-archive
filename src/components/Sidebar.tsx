@@ -10,7 +10,12 @@ import {
   X,
 } from 'lucide-react';
 import { PlaylistEditor } from './PlaylistEditor';
-import { useState } from 'react';
+import { useAI } from '../services/intelligence';
+import { BackupPanel } from './BackupPanel';
+import { useEffect } from 'react';
+import { Preferences } from '../modules/stats/LearningReport';
+import { Settings } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { IconButton } from '../modules/IconButton';
 import { accessArchivedAudio } from '../utils/archivedAudio';
@@ -32,6 +37,27 @@ interface SidebarProps {
 }
 
 export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProps) {
+  const [settingsTab, setSettingsTab] = useState(0);
+  const ai = useAI();
+  useEffect(() => {
+    if (sessionStorage.getItem('echo-restored')) {
+      sessionStorage.removeItem('echo-restored');
+      useMusicStore.getState().showToast('success', '曲库备份已恢复');
+    }
+  }, []);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const gear = (
+    <button
+      type="button"
+      aria-label="设置"
+      title="设置"
+      aria-haspopup="dialog"
+      className="grid size-9 shrink-0 place-items-center rounded-xl opacity-80 hover:bg-slate-400/15 hover:opacity-100"
+      onClick={() => dialog.current?.showModal()}
+    >
+      <Settings size={18} />
+    </button>
+  );
   const activeTab = useMusicStore((s) => s.activeTab);
   const playlists = useMusicStore((s) => s.playlists);
   const [editing, setEditing] = useState<PlaylistShortcutOption | null>(null);
@@ -49,6 +75,72 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
 
   return (
     <>
+      <dialog
+        ref={dialog}
+        aria-label="设置"
+        className="m-auto max-h-[85dvh] w-[min(92vw,32rem)] rounded-3xl border border-slate-400/20 bg-white px-6 pb-6 text-slate-900 shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm dark:bg-[#121522] dark:text-slate-100"
+      >
+        <header className="sticky top-0 z-10 flex items-center justify-between bg-inherit py-4">
+          <h2 className="text-xl font-bold">设置</h2>
+          <button
+            aria-label="关闭设置"
+            className="rounded-lg p-2 hover:bg-slate-400/15"
+            onClick={() => dialog.current?.close()}
+          >
+            <X size={18} />
+          </button>
+        </header>
+        <div className="flex gap-1 rounded-xl bg-slate-400/10 p-1 mb-3 text-sm">
+          {['智能偏好', '备份与恢复', '实验室'].map((t, i) => (
+            <button
+              key={t}
+              aria-pressed={settingsTab === i}
+              className="flex-1 rounded-lg px-3 py-2 hover:bg-slate-400/10 aria-pressed:bg-slate-400/25 aria-pressed:font-bold"
+              onClick={() => setSettingsTab(i)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <div hidden={settingsTab !== 0}>
+          <section className="space-y-2 border-t border-slate-400/20 py-4 text-sm">
+            <h3 className="font-bold">智能整理</h3>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={!!ai.catalog}
+                onChange={(e) => useAI.setState({ catalog: e.target.checked })}
+              />
+              按需联网核对
+            </label>
+            <p className="text-xs leading-5 opacity-75">
+              资料缺失或冲突时核对音乐目录。开始整理前会再次说明发送范围。
+            </p>
+          </section>
+          <Preferences />
+        </div>
+        <div hidden={settingsTab !== 1}>
+          <BackupPanel />
+        </div>
+        <section
+          hidden={settingsTab !== 2}
+          className="space-y-3 border-t border-slate-400/20 py-4 text-sm"
+        >
+          <h3 className="font-bold">偏好学习实验</h3>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={!!ai.experiment}
+              onChange={(e) => useAI.setState({ experiment: e.target.checked })}
+            />
+            下一批整理开启对照实验
+          </label>
+          <p className="text-xs leading-5 opacity-75">
+            仅生效一次。按歌名与歌手分组，约 70% 用于整理与训练，15% 用于验证，15%
+            用于测试。后两组只做盲评，不写入曲库。至少选 3 组歌曲，保留情绪选项。
+          </p>
+        </section>
+      </dialog>
       {mobileOpen && (
         <div
           onClick={onCloseMobile}
@@ -68,7 +160,7 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
           <span>菜单</span>
         </button>
         <span className="text-xs font-semibold">EchoArchive</span>
-        <span className="w-10" />
+        {gear}
       </div>
 
       <aside
@@ -88,6 +180,7 @@ export function Sidebar({ mobileOpen, onOpenMobile, onCloseMobile }: SidebarProp
               </p>
             </div>
           </div>
+          <div className="hidden md:block">{gear}</div>
           <button
             type="button"
             onClick={onCloseMobile}

@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 type Settings = {
   cloud?: boolean;
+  catalog?: boolean;
+  experiment?: boolean;
   limit: number;
   day: string;
   used: number;
@@ -14,7 +16,7 @@ export const useAI = create(
 );
 export const today = () => new Date().toDateString();
 export const disclosure =
-  '启用自动云端分析？陌生请求仅发送点歌描述。新导入、更新歌词及主动重新分析的歌曲可能发送歌名、最多 600 字符歌词和特征摘要，不上传音频。按用量计费，默认每天最多 100 次。取消后仅使用本地，可在数据统计更改。';
+  '启用自动云端分析？陌生请求仅发送点歌描述。新导入、更新歌词及主动重新分析的歌曲可能发送歌名、最多 600 字符歌词和特征摘要，不上传音频。按用量计费，默认每天最多 100 次。取消后仅使用本地，可在设置中更改。';
 export function authorize() {
   if (useAI.getState().cloud === undefined)
     useAI.setState({ cloud: confirm(disclosure) });
